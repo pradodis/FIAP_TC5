@@ -1,0 +1,47 @@
+# Processamento de Imagens e Visão Computacional
+opencv-python==4.8.1.78
+pillow==10.1.0
+pytesseract==0.3.10
+pdf2image==1.16.3
+
+# Machine Learning e Deep Learning
+# NOTA: Para PyTorch com CUDA, use install_pytorch_cuda.ps1 ou visite: https://pytorch.org/get-started/locally/
+# Para CPU apenas, descomente as linhas abaixo:
+# torch==2.1.0
+# torchvision==0.16.0
+# Para instalar com CUDA automaticamente, execute: python -m pip3 install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+ultralytics==8.0.227
+scikit-learn==1.3.2
+numpy==1.24.3
+pandas==2.1.3
+
+# OCR e Processamento de Texto
+easyocr==1.7.1
+transformers==4.35.2
+
+# Geração de Relatórios
+reportlab==4.0.7
+matplotlib==3.8.2
+jinja2==3.1.2
+
+# Utilitários
+tqdm==4.66.1
+python-dotenv==1.0.0
+requests==2.31.0
+pyyaml==6.0.1
+
+# LLM Integration (opcional) - para usar revisão LLM com Qwen2.5:
+# Requer: Ollama instalado e rodando localmente (https://ollama.ai)
+# Setup: ollama serve && ollama pull qwen2.5:14b
+# Uso: detector = ArchitectureDetector(use_llm_review=True, llm_model="qwen2.5:14b")
+
+# NLP (opcional) - descomente para habilitar --use-nlp no app.py:
+# sentence-transformers>=2.2.0
+
+# Dataset e Anotação
+labelImg==1.8.6
+albumentations==1.3.1
+
+# API e Interface (opcional)
+flask==3.0.0
+gradio==4.7.1

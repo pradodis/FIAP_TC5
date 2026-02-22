@@ -1,0 +1,8 @@
+# Dataset de Diagramas de Arquitetura
+path: E:\FIAP_TC5\yolo_dataset
+train: images/train
+val: images/val
+test: images/test
+
+nc: 28
+names: ['load_balancer', 'database', 'cache', 'compute', 'storage', 'api', 'user', 'cdn', 'waf', 'monitoring', 'security', 'backup', 'auto_scaling', 'vpc', 'subnet', 'availability_zone', 'message_queue', 'container', 'cloud_service', 'server', 'email', 'logic_apps', 'azure_services', 'developer_portal', 'resource_group', 'web_service', 'application', 'unknown']

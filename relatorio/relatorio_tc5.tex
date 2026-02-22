@@ -1,0 +1,1286 @@
+% !TEX program = pdflatex
+\documentclass[12pt,a4paper]{article}
+
+% ====================================================================
+% Pacotes
+% ====================================================================
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[brazil]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{geometry}
+\geometry{margin=2.5cm}
+
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{amsmath}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage[nottoc]{tocbibind}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  citecolor=green!50!black,
+  urlcolor=blue!70!black,
+}
+
+% Estilo para código
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  backgroundcolor=\color{gray!5},
+  keywordstyle=\color{blue!70!black},
+  commentstyle=\color{green!50!black},
+  stringstyle=\color{red!60!black},
+}
+
+% ====================================================================
+\title{%
+  \textbf{FIAP --- Tech Challenge 5}\\[0.3em]
+  \Large Modelagem Automatizada de Ameaças STRIDE\\
+  a partir de Diagramas de Arquitetura com\\
+  Visão Computacional e Aprendizado Profundo%
+}
+\author{
+  \textit{(preencha com seu(s) nome(s))}\\
+  Pós-graduação em Machine Learning Engineering --- FIAP
+}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+% ====================================================================
+\begin{abstract}
+Este relatório documenta a concepção, evolução e avaliação de um sistema de
+\textbf{modelagem de ameaças automatizada} baseado na metodologia
+\textbf{STRIDE}, que recebe como entrada \textbf{diagramas de arquitetura em
+formato de imagem} e produz relatórios estruturados de ameaças e
+contramedidas. O trabalho narra a jornada completa de desenvolvimento: de
+uma abordagem puramente heurística --- que se comportava como um
+\textbf{modelo overfittado}, apresentando bons resultados para as imagens
+originais de teste mas falhando diante de novos diagramas --- até a
+construção de um pipeline híbrido de múltiplos passes com detector YOLOv8
+treinado em 28~classes, OCR multi-escala, \textit{template matching},
+correção por LLM e análise STRIDE contextual. O pipeline foi
+\textbf{estressado ao máximo} com refinamentos sucessivos --- detecção
+hierárquica de contêineres, remoção de artefatos, agrupamento de labels
+multi-linha, modulação de severidade por topologia --- até que o
+\textbf{fator limitante} deixou de ser o algoritmo e passou a ser a
+quantidade de imagens reais anotadas. O modelo final (v3, YOLOv8s) atingiu
+\textbf{mAP\textsubscript{50} = 0{,}9466} e \textbf{mAP\textsubscript{50--95} =
+0{,}9407}. O trabalho também discute o papel de dados sintéticos misturados
+com dados reais no treinamento, tema em voga na pesquisa acadêmica atual, e
+validou o sistema com uma suíte de 146~testes automatizados.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% ====================================================================
+\section{Introdução e Contexto}
+\label{sec:intro}
+
+A modelagem de ameaças (\textit{Threat Modeling}) é uma prática fundamental
+de segurança de software que identifica, classifica e prioriza potenciais
+ameaças a um sistema. A metodologia STRIDE, desenvolvida pela Microsoft,
+categoriza ameaças em seis dimensões: \textit{Spoofing},
+\textit{Tampering}, \textit{Repudiation}, \textit{Information Disclosure},
+\textit{Denial of Service} e \textit{Elevation of Privilege}~\cite{stride}.
+
+O desafio proposto pelo Tech Challenge 5 da FIAP consiste em validar a
+viabilidade de uma \textit{feature} de \textit{Threat Modeling} automatizado:
+dado um diagrama de arquitetura na forma de imagem, o sistema deve:
+\begin{enumerate}[label=(\roman*)]
+  \item \textbf{detectar componentes} presentes no diagrama (servidores,
+        bancos de dados, APIs, balanceadores de carga, etc.); e
+  \item \textbf{gerar um relatório STRIDE} com ameaças específicas e
+        contramedidas por componente detectado.
+\end{enumerate}
+
+O trabalho foi desenvolvido de forma incremental, partindo de uma solução
+heurística inicial e evoluindo para um pipeline completo de visão
+computacional com aprendizado profundo. Este relatório narra essa
+trajetória, apresentando não apenas o resultado final, mas a
+\textbf{evolução metodológica} e as decisões técnicas tomadas em cada etapa.
+
+% ====================================================================
+\section{Visão Geral da Arquitetura}
+\label{sec:arquitetura}
+
+A Figura~\ref{fig:pipeline} apresenta o diagrama macro do pipeline
+desenvolvido. O sistema é composto por quatro estágios principais,
+implementados em módulos Python com responsabilidades bem definidas.
+
+% >>> FIGURA: diagrama Miro do pipeline <<<
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth]{assets/pipeline_miro.png}
+  \caption{Diagrama geral do pipeline de modelagem de ameaças.
+           O fluxo segue da esquerda para a direita: imagem de entrada
+           $\rightarrow$ detecção YOLO + OCR $\rightarrow$ análise STRIDE
+           $\rightarrow$ relatório.}
+  \label{fig:pipeline}
+\end{figure}
+
+\subsection{Módulos de Software}
+
+A Tabela~\ref{tab:modulos} descreve os módulos principais e suas
+responsabilidades.
+
+\begin{table}[H]
+\centering
+\caption{Módulos do sistema e suas responsabilidades.}
+\label{tab:modulos}
+\small
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+\textbf{Módulo} & \textbf{Responsabilidade} \\
+\midrule
+\texttt{app.py} & Orquestração do pipeline: leitura da imagem, execução do detector, análise STRIDE e geração de relatórios com interface CLI. \\
+\texttt{detector.py} & Detecção de componentes em 4 passes: (1)~hierárquico para contêineres, (2)~YOLO + OCR multi-escala com reclassificação, (3)~template matching com ícones de referência, (4)~correção final por LLM. Inclui remoção de artefatos e agrupamento multi-linha. \\
+\texttt{config.py} & Configuração centralizada: hiperparâmetros YOLO/OCR, base de dados de componentes (28 classes, 27 tipos com keywords), 70+ nomes canônicos, 60+ correções OCR, dicionário STRIDE com 114 ameaças. \\
+\texttt{stride\_analyzer.py} & Análise STRIDE com base de conhecimento de 114 ameaças para 27 tipos, scoring de risco, modulação contextual de severidade por topologia e priorização. \\
+\texttt{report\_generator.py} & Geração de relatórios em PDF (ReportLab), Markdown e \LaTeX. \\
+\texttt{train.py} & Treinamento YOLOv8 com \textit{transfer learning}, avaliação e predição. \\
+\texttt{merge\_and\_retrain.py} & Pipeline de fusão de datasets (sintético + real) e retreinamento com configuração otimizada. \\
+\texttt{semi\_annotator.py} & Ferramenta de anotação semi-automática com zoom/pan, pré-anotação YOLO e exportação YOLO. \\
+\texttt{download\_diagrams.py} & Download automatizado de diagramas reais (AWS Architecture Center, Google Images). \\
+\texttt{nlp\_helper.py} & Pré-processamento NLP para textos OCR. \\
+\texttt{llm\_reviewer.py} & Revisão de classificação via LLM (Ollama/Qwen2.5). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ====================================================================
+\section{Fase 1: Abordagem Heurística Inicial}
+\label{sec:fase1}
+
+A primeira versão do sistema foi construída inteiramente com técnicas de
+processamento de imagem clássico, sem aprendizado de máquina. Embora
+tenha produzido resultados visualmente convincentes para as imagens
+fornecidas como casos de teste, essa abordagem revelou-se
+\textbf{análoga a um modelo overfittado}: as heurísticas foram
+implicitamente calibradas para as características específicas daqueles
+diagramas (paleta de cores, espessura de linhas, layout), e qualquer
+desvio --- um novo provedor de nuvem, um estilo visual diferente, ou
+até uma resolução distinta --- degradava severamente os resultados.
+Esta seção documenta a abordagem e suas limitações.
+
+\subsection{Pipeline Heurístico}
+
+O detector heurístico operava em três camadas sequenciais:
+
+\begin{enumerate}
+  \item \textbf{OCR global}: execução do EasyOCR~\cite{easyocr} sobre toda a
+        imagem para extrair textos e suas coordenadas;
+  \item \textbf{Detecção por caixas coloridas}: conversão para espaço HSV e
+        busca por contornos de regiões com cor de fundo (verde, azul,
+        laranja, vermelho), comuns em diagramas de nuvem para representar
+        serviços e áreas;
+  \item \textbf{Detecção por formas} (\textit{shape-based}): busca de
+        contornos com proporções típicas de ícones (razão largura/altura
+        próxima a 1, área entre 1.800 e 50.000 pixels).
+\end{enumerate}
+
+Após a detecção geométrica, os textos OCR eram associados às regiões
+detectadas por proximidade espacial, e o tipo do componente era inferido por
+correspondência de \textit{keywords} em um dicionário
+(\texttt{COMPONENT\_DATABASE}).
+
+\subsection{Associação Espacial e Scoring}
+
+Como o OCR pode retornar fragmentos separados (e.g., \textit{``API''} +
+\textit{``gateway''}), e pode haver textos de interação (e.g.,
+\textit{``Publish interfaces''}), foi implementada uma função de
+\textbf{pontuação} para escolher o melhor rótulo por proximidade e
+relevância:
+\begin{itemize}
+  \item bônus quando o texto é classificável (mapeia para um tipo conhecido);
+  \item penalidade por distância (principalmente vertical, pois labels
+        ficam abaixo de ícones);
+  \item penalidade por frases típicas de interação/legenda.
+\end{itemize}
+
+\subsection{Limitações Identificadas}
+
+A avaliação da abordagem heurística revelou problemas fundamentais:
+
+\begin{itemize}
+  \item \textbf{Alta taxa de \texttt{unknown}}: 37{,}5\% dos componentes
+        detectados no Caso~1 (AWS) ficaram sem classificação, pois os
+        contornos detectados não tinham textos associáveis;
+  \item \textbf{Sensibilidade a variações visuais}: mudanças de paleta de
+        cores, estilos de seta, espessuras de borda e transparências
+        quebravam as regras HSV;
+  \item \textbf{Confusão entre títulos e labels}: textos como
+        \textit{``API Management''} e \textit{``Workflow and orchestration''}
+        eram confundidos com nomes de componentes;
+  \item \textbf{Fragmentação OCR}: labels multi-linha como
+        \textit{``Application Load Balancer''} eram capturados como
+        fragmentos separados (\textit{``Application''}, \textit{``Load''},
+        \textit{``Balancer''});
+  \item \textbf{Ausência de generalização}: cada novo layout de diagrama
+        exigia ajuste manual de limiares e heurísticas --- o sistema
+        comportava-se como um \textit{overfitting} implícito, onde os
+        hiperparâmetros das heurísticas (faixas HSV, limiares de área,
+        distâncias máximas) funcionavam como ``pesos'' ajustados
+        manualmente para um conjunto de teste específico.
+\end{itemize}
+
+Essa constatação foi determinante para a decisão de migrar para uma abordagem
+baseada em aprendizado de máquina: enquanto heurísticas manuais produzem um
+\textit{overfitting} estrutural ao conjunto de desenvolvimento, um modelo
+treinado com dados diversos pode aprender representações generalizáveis.
+
+A Figura~\ref{fig:heuristic_results} mostra os resultados da detecção
+heurística nos dois casos de teste, evidenciando a quantidade de componentes
+não classificados e \textit{bounding boxes} imprecisos.
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{assets/Fig1_heuristic_detections.png}
+    \caption{Caso~1 (AWS) --- detecção heurística: 16~componentes, 6~\texttt{unknown} (37{,}5\%).}
+    \label{fig:heur_case1}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{assets/Fig2_heuristic_detections.png}
+    \caption{Caso~2 (Azure) --- detecção heurística: 9~componentes, 1~\texttt{unknown} (11\%).}
+    \label{fig:heur_case2}
+  \end{subfigure}
+  \caption{Resultados da abordagem heurística. Note a alta proporção de
+           componentes \texttt{unknown} no Caso~1 e a ausência de tipos
+           importantes como \texttt{load\_balancer}, \texttt{monitoring} e
+           \texttt{user}.}
+  \label{fig:heuristic_results}
+\end{figure}
+
+% ====================================================================
+\section{Fase 2: Geração de Dataset Sintético e Treinamento v1}
+\label{sec:fase2}
+
+Diante das limitações da abordagem heurística, decidimos migrar para um
+detector baseado em aprendizado profundo. O primeiro desafio foi a ausência
+de um dataset anotado de diagramas de arquitetura com \textit{bounding boxes}
+por componente.
+
+\subsection{Pipeline de Geração Sintética}
+
+Foi desenvolvido um gerador de imagens sintéticas de diagramas de
+arquitetura (\texttt{dataset\_annotator.py}) com as seguintes
+características:
+
+\begin{itemize}
+  \item Biblioteca de \textbf{1.194 ícones} coletados de provedores de nuvem
+        (AWS, Azure, GCP) organizados em 28 classes;
+  \item Geração procedural de diagramas com posicionamento aleatório de
+        ícones, textos-label, caixas de agrupamento e conexões;
+  \item Variação de backgrounds (branco, cinza, gradientes), escalas de
+        ícones e fontes tipográficas;
+  \item Exportação automática em formato YOLO (classes + \textit{bounding boxes}
+        normalizados) com \texttt{dataset.yaml}.
+\end{itemize}
+
+Foram geradas \textbf{1.000 imagens sintéticas} de treinamento e 210 de
+validação, cada uma contendo entre 5 e 15 componentes dispostos sobre fundos
+variados.
+
+\subsection{Modelo v1: YOLOv8 Nano com Dados Sintéticos}
+
+O primeiro modelo treinado utilizou a seguinte configuração:
+
+\begin{table}[H]
+\centering
+\caption{Configuração de treinamento do modelo v1.}
+\label{tab:v1config}
+\small
+\begin{tabular}{ll}
+\toprule
+\textbf{Parâmetro} & \textbf{Valor} \\
+\midrule
+Arquitetura base & YOLOv8n (Nano, $\sim$3M parâmetros) \\
+Tamanho de imagem & 832 $\times$ 832 \\
+Épocas & 100 \\
+Batch size & 32 \\
+Dataset & Sintético (1.000 treino / 210 validação) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Resultados v1.}
+O modelo v1 alcançou \textbf{mAP\textsubscript{50} = 0{,}865} e
+\textbf{Precision = 0{,}847}, resultados aparentemente bons nos dados
+sintéticos. No entanto, ao aplicar o modelo a diagramas reais, observamos o
+fenômeno de \textbf{domain gap}: 16 das 28 classes apresentaram zero
+detecções reais. O modelo aprendeu a reconhecer ícones ``limpos'' sobre
+fundos uniformes, mas não generalizava para diagramas produzidos por
+ferramentas como Lucidchart, Draw.io ou Visio, que apresentam sobreposições,
+gradientes e estilos variados.
+
+% ====================================================================
+\section{Fase 3: Anotação de Dados Reais e Modelo v2}
+\label{sec:fase3}
+
+Para superar o \textit{domain gap}, desenvolvemos um pipeline completo de
+coleta e anotação de dados reais.
+
+\subsection{Coleta de Diagramas}
+
+O módulo \texttt{download\_diagrams.py} automatiza o download de diagramas
+de três fontes:
+\begin{enumerate}
+  \item \textbf{AWS Architecture Center}: 10 diagramas de referência oficiais;
+  \item \textbf{Google Images}: busca automatizada com queries específicas
+        (e.g., \textit{``AWS architecture diagram VPC subnet''});
+  \item \textbf{URLs manuais}: arquivo de texto com URLs adicionais.
+\end{enumerate}
+
+\subsection{Ferramenta de Anotação Semi-Automática}
+
+Para viabilizar a anotação eficiente de diagramas reais, foi desenvolvida
+uma ferramenta de anotação dedicada (\texttt{semi\_annotator.py}, 910
+linhas) com recursos profissionais (Figura~\ref{fig:annotator}):
+
+\begin{itemize}
+  \item \textbf{Pré-anotação automática}: o modelo YOLO vigente gera
+        anotações iniciais que o anotador humano revisa e corrige;
+  \item \textbf{Viewport com zoom/pan}: navegação fluida com scroll para
+        zoom (até 8$\times$) e arrasto com botão direito para
+        deslocamento;
+  \item \textbf{Minimap}: visualização miniatura no canto inferior direito
+        com indicador de viewport;
+  \item \textbf{HUD}: display de informações em tempo real (classe
+        selecionada, zoom, progresso);
+  \item \textbf{Seletor de classes}: interface para escolha entre as 28
+        classes de componentes;
+  \item \textbf{Exportação YOLO}: salvamento automático em formato YOLO
+        para treinamento direto;
+  \item \textbf{Rastreamento de progresso}: marcação de imagens já
+        anotadas para evitar retrabalho.
+\end{itemize}
+
+% >>> FIGURA: screenshot do anotador <<<
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.80\textwidth]{assets/semi_annotator_screenshot.png}
+  \caption{Interface da ferramenta de anotação semi-automática
+           (\texttt{semi\_annotator.py}), mostrando \textit{bounding boxes}
+           pré-anotados pelo YOLO, minimap e HUD.}
+  \label{fig:annotator}
+\end{figure}
+
+\subsection{Dataset Misto e Modelo v2}
+
+Utilizando o anotador semi-automático, foram anotados manualmente
+\textbf{31 diagramas reais} contendo \textbf{587 \textit{bounding boxes}}. Esses
+dados foram combinados com o dataset sintético por meio do
+\texttt{merge\_and\_retrain.py}, gerando um dataset misto:
+
+\begin{itemize}
+  \item \textbf{Treino}: 730 imagens (sintético + 80\% dos reais);
+  \item \textbf{Validação}: 210 imagens (sintético + 20\% dos reais).
+\end{itemize}
+
+O modelo v2 foi treinado com a mesma arquitetura v1 (YOLOv8n, 832px), mas
+\textbf{sofreu \textit{early stopping} na época 11} (paciência = 25). O
+resultado (\textbf{mAP\textsubscript{50} = 0{,}817}) na verdade piorou
+em relação ao v1 nos dados sintéticos, indicando que o modelo pequeno (3M
+parâmetros) não tinha capacidade suficiente para aprender simultaneamente os
+padrões sintéticos e reais.
+
+% ====================================================================
+\section{Fase 4: Otimização de Treinamento e Modelo v3}
+\label{sec:fase4}
+
+A análise das curvas de treinamento do v2 revelou que o modelo ainda estava
+melhorando quando o \textit{early stopping} interrompeu o processo. Isso
+motivou uma revisão completa da estratégia de treinamento.
+
+\subsection{Decisões de Engenharia}
+
+Quatro alterações fundamentais foram aplicadas:
+
+\begin{enumerate}
+  \item \textbf{Upgrade de arquitetura}: YOLOv8n (3M params)
+        $\rightarrow$ \textbf{YOLOv8s} (11M params) --- maior capacidade
+        para aprender padrões visuais diversos;
+  \item \textbf{Aumento de resolução}: 832 $\rightarrow$ \textbf{1280}
+        pixels --- componentes pequenos (ícones de 30--60px) passam a
+        ocupar mais de 4\% da imagem, facilitando detecção;
+  \item \textbf{Augmentações seletivas}: projetadas especificamente para
+        diagramas (sem rotação, sem flip, sem perspectiva --- pois
+        diagramas são alinhados e textos espelhariam);
+  \item \textbf{Schedule de aprendizado refinado}: \textit{warmup} de 5
+        épocas, \textit{learning rate} conservador ($\text{lr}_0 = 0{,}005$),
+        paciência ampliada para 40 épocas.
+\end{enumerate}
+
+A Tabela~\ref{tab:v3config} compara as configurações dos três modelos.
+
+\begin{table}[H]
+\centering
+\caption{Comparação de configuração de treinamento entre as três versões.}
+\label{tab:v3config}
+\small
+\begin{tabular}{lccc}
+\toprule
+\textbf{Parâmetro} & \textbf{v1} & \textbf{v2} & \textbf{v3} \\
+\midrule
+Arquitetura     & YOLOv8n (3M)  & YOLOv8n (3M)  & \textbf{YOLOv8s (11M)} \\
+Resolução       & 832           & 832           & \textbf{1280} \\
+Épocas          & 100           & 120 (parou 11)& \textbf{200} \\
+Batch size      & 32            & 32            & \textbf{16} \\
+Paciência       & 20            & 25            & \textbf{40} \\
+LR inicial      & 0{,}01        & 0{,}01        & \textbf{0{,}005} \\
+Warmup          & 3             & 3             & \textbf{5} \\
+Dataset         & Sintético     & Misto         & \textbf{Misto} \\
+Mosaic          & 1{,}0         & 1{,}0         & \textbf{0{,}5} \\
+Scale           & 0{,}5         & 0{,}5         & \textbf{0{,}3} \\
+Flip/Rotação    & Padrão        & Padrão        & \textbf{Desabilitado} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Augmentações para Domínio de Diagramas}
+
+A escolha de augmentações foi guiada pelo domínio específico de diagramas
+de arquitetura:
+
+\begin{itemize}
+  \item \textbf{Mosaic = 0{,}5}: combina 4 imagens em uma --- expõe o modelo
+        a mais classes por batch, sem exagerar a distorção;
+  \item \textbf{Scale = 0{,}3}: simula variação de tamanho de ícones entre
+        diferentes ferramentas de diagramação;
+  \item \textbf{HSV-H = 0{,}01, HSV-S = 0{,}2, HSV-V = 0{,}1}: variação
+        sutil de cores para robustez contra paletas diferentes;
+  \item \textbf{Degrees = 0, FlipUD = 0, FlipLR = 0}: diagramas são sempre
+        alinhados horizontalmente e textos não devem ser espelhados;
+  \item \textbf{Mixup = 0, Perspective = 0, Shear = 0}: mantém a geometria
+        retilínea dos diagramas.
+\end{itemize}
+
+\subsection{Resultados do Modelo v3}
+
+O modelo v3 treinou por 200 épocas completas na GPU NVIDIA RTX 5090 (32\,GB
+VRAM). A Tabela~\ref{tab:metrics} compara os resultados das três versões.
+
+\begin{table}[H]
+\centering
+\caption{Métricas de avaliação dos três modelos no conjunto de validação.}
+\label{tab:metrics}
+\small
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Modelo} & \textbf{Precision} & \textbf{Recall} & \textbf{mAP\textsubscript{50}} & \textbf{mAP\textsubscript{50--95}} \\
+\midrule
+v1 (YOLOv8n, sintético)   & 0{,}847 & 0{,}816 & 0{,}865 & 0{,}819 \\
+v2 (YOLOv8n, misto)        & 0{,}841 & 0{,}724 & 0{,}817 & 0{,}753 \\
+v3 (YOLOv8s, misto)        & \textbf{0{,}933} & \textbf{0{,}921} & \textbf{0{,}947} & \textbf{0{,}941} \\
+\midrule
+$\Delta$ (v3 $-$ v2)       & +0{,}092 & +0{,}197 & \textbf{+0{,}130} & \textbf{+0{,}188} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+O ganho mais expressivo foi no \textbf{Recall} (+19{,}7 p.p.), indicando
+que o modelo v3 detecta significativamente mais componentes que as versões
+anteriores. A Figura~\ref{fig:training_curves} mostra as curvas de
+treinamento.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.95\textwidth]{assets/results.png}
+  \caption{Curvas de treinamento do modelo v3 ao longo de 200 épocas.
+           O gráfico mostra convergência estável de \textit{box loss},
+           \textit{cls loss} e métricas de precisão/recall.}
+  \label{fig:training_curves}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{assets/confusion_matrix_normalized.png}
+    \caption{Matriz de confusão normalizada.}
+    \label{fig:confmat}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{assets/PR_curve.png}
+    \caption{Curva Precision-Recall.}
+    \label{fig:pr_curve}
+  \end{subfigure}
+  \caption{Métricas de avaliação do modelo v3.}
+  \label{fig:eval_metrics}
+\end{figure}
+
+% ====================================================================
+\section{Fase 5: Refinamentos de Inferência}
+\label{sec:fase5}
+
+Mesmo com um modelo YOLO performante, a classificação final de componentes
+pode ser refinada em tempo de inferência combinando as predições YOLO com
+informações textuais do OCR.
+
+\subsection{OCR Multi-Escala e Concatenação de Labels}
+
+O OCR (EasyOCR) é executado em duas escalas (\texttt{mag\_ratio} = 1{,}0 e
+1{,}5) com deduplicação por distância. Para tratar labels multi-linha comuns
+em diagramas (e.g., \textit{``Application Load Balancer''} renderizado em
+três linhas), o método \texttt{\_find\_nearest\_label} foi reformulado para
+\textbf{concatenar todos os fragmentos OCR dentro ou próximos ao
+\textit{bounding box}} YOLO, ordenados por posição vertical.
+
+\subsection{Reclassificação OCR-Guiada}
+
+O módulo de reclassificação (\texttt{\_refine\_type\_with\_ocr}) opera como
+uma camada de correção sobre a saída YOLO:
+
+\begin{enumerate}
+  \item Se o YOLO atribuiu um \textbf{tipo genérico} (\texttt{cloud\_service},
+        \texttt{compute}, \texttt{application}, \texttt{availability\_zone},
+        \texttt{cdn}, \texttt{unknown}) e o OCR identifica um tipo mais
+        específico $\Rightarrow$ \textbf{prevalece o OCR};
+  \item Se o YOLO atribuiu um tipo específico, mas o OCR identifica um tipo
+        de \textbf{alta confiança textual} (16 tipos, incluindo
+        \texttt{load\_balancer}, \texttt{database}, \texttt{security},
+        \texttt{monitoring}, etc.) $\Rightarrow$ \textbf{prevalece o OCR};
+  \item Caso contrário $\Rightarrow$ \textbf{prevalece o YOLO}.
+\end{enumerate}
+
+Essa estratégia resolve o problema recorrente do modelo YOLO classificar
+componentes visualmente semelhantes como \texttt{cloud\_service} (o tipo
+``genérico'' mais comum nos dados), enquanto o texto adjacente permite
+desambiguação precisa.
+
+\subsection{Detecção \textit{Fallback} por OCR}
+
+Componentes que o YOLO não detectou (falsos negativos) podem ser recuperados
+via OCR: cada texto OCR classificável é verificado contra as detecções YOLO
+existentes (distância $<$ 200\,px ou sobreposição $>$ 20\%). Se não houver
+detecção YOLO próxima, um novo componente é criado com \textit{bounding box}
+expandido (para cobrir o ícone acima do texto) e confiança reduzida
+($\times\,0{,}7$).
+
+\subsection{Classificação com \textit{Word-Boundary}}
+
+A classificação textual via \texttt{COMPONENT\_DATABASE} foi aprimorada com
+correspondência por limites de palavra (\textit{word boundary}) para
+\textit{keywords} curtas ($\leq$\,3 caracteres), evitando falsos positivos
+como \texttt{``az''} (availability zone) correspondendo dentro de
+\texttt{``amazon''}.
+
+% ====================================================================
+\section{Fase 6: Otimização Avançada do Pipeline}
+\label{sec:fase6}
+
+Após os refinamentos de inferência da Fase~5, o pipeline foi
+\textbf{estressado ao máximo} com uma série de otimizações avançadas,
+buscando extrair o melhor resultado possível antes de investir em mais
+dados. O objetivo era empurrar os limites algorítmicos até o ponto em que
+o \textbf{fator limitante} deixasse de ser o código e passasse a ser a
+quantidade e diversidade de imagens reais anotadas.
+
+\subsection{Detecção Hierárquica de Contêineres (Passe~1)}
+
+A primeira grande melhoria foi a introdução de um \textbf{passe hierárquico
+de detecção de contêineres} que executa \textit{antes} do YOLO. O método
+\texttt{\_detect\_container\_regions} identifica regiões retangulares
+grandes com bordas coloridas (VPCs, subnets, availability zones, resource
+groups) por análise de contornos em espaço HSV. Componentes detectados
+posteriormente pelo YOLO ou OCR que residam \textit{dentro} de um contêiner
+são automaticamente associados a ele.
+
+Esta abordagem resolve o problema de \textit{label contamination}: em
+diagramas com containeres aninhados (e.g., VPC $\supset$ subnet $\supset$
+availability zone), os rótulos de contêineres eram frequentemente capturados
+como componentes-filhos, gerando duplicatas e classificações incorretas.
+
+\subsection{\textit{Template Matching} com Ícones de Referência (Passe~3)}
+
+Após o YOLO e o OCR, um terceiro passe aplica \textbf{correspondência por
+\textit{template}} usando uma biblioteca de ícones classificados
+(\texttt{icons\_classified/}, 28 categorias). Para cada região da imagem
+ainda não coberta por detecções YOLO, o método
+\texttt{\_apply\_template\_matching} testa os templates de todas as classes
+com múltiplas escalas (0{,}5 a 1{,}5$\times$) e limiares de correlação
+normalizada (NCC $\geq$ 0{,}65). Essa técnica recupera componentes que o
+YOLO não detectou e que não possuem texto OCR associável --- situação comum
+com ícones pequenos ou estilizados.
+
+\subsection{Corretor Final por LLM (Passe~4)}
+
+Como última camada de refinamento, o pipeline oferece integração com LLM
+local (Qwen2.5:14b via Ollama) para \textbf{correção de OCR em lote} e
+\textbf{validação de tipos}. O método
+\texttt{\_apply\_llm\_final\_correction} envia todos os textos OCR ao LLM
+com contexto de diagrama de arquitetura, recebe correções (e.g.,
+\textit{``Elasticach''} $\rightarrow$ \textit{``ElastiCache''}), e
+reclassifica componentes cujos nomes corrigidos sugiram tipos mais
+específicos. Esta etapa é \textbf{opcional} e opera sobre os resultados já refinados.
+
+\subsection{Remoção de Artefatos}
+
+Diagramas reais contêm diversos elementos visuais que não são componentes de
+arquitetura: círculos numerados indicando ordem de fluxo, títulos de seções,
+anotações explicativas e pequenos fragmentos de texto. O filtro
+\texttt{\_remove\_artifacts} implementa quatro regras de remoção:
+
+\begin{enumerate}
+  \item \textbf{Círculos numerados}: bounding boxes quase quadrados com
+        nomes puramente numéricos (exemplos: ``1'', ``2a'', ``3'');
+  \item \textbf{Bounding boxes minúsculos}: componentes com área $<$\,400\,px²
+        que geralmente correspondem a ruído OCR;
+  \item \textbf{Bounding boxes gigantes não-contêiner}: regiões que cobrem
+        mais de 60\% da imagem e não são de tipo contêiner;
+  \item \textbf{Nomes curtos/ruidosos}: nomes de caractere único e
+        \textit{noise phrases} reconhecidas (e.g., \textit{``backend
+        systems''}, \textit{``multi-az''}, \textit{``workflow and
+        orchestration''}).
+\end{enumerate}
+
+\subsection{Agrupamento de Labels Multi-Linha}
+
+O método \texttt{\_group\_multiline\_ocr} implementa agrupamento
+inteligente de fragmentos OCR que pertencem ao mesmo rótulo mas foram
+reconhecidos como linhas separadas. A heurística agrupa textos por
+proximidade vertical ($<$\,30\,px) e sobreposição horizontal ($>$\,40\%),
+produzindo labels concatenados como \textit{``Application Load Balancer''}
+a partir de três fragmentos (\textit{``Application''}, \textit{``Load''},
+\textit{``Balancer''}).
+
+\subsection{Associação Espacial com Scoring Ponderado}
+
+A função \texttt{\_find\_nearest\_label} foi reescrita com um
+\textbf{scoring ponderado} que combina distância vertical
+($w_y = 1{,}5$), distância horizontal ($w_x = 1{,}0$), bônus de
+classificabilidade (+60 para tipos conhecidos), penalidade para frases
+de ruído ($-80$) e penalidade adicional para labels compartilhados entre
+múltiplos componentes. Essa abordagem substitui a associação ingênua por
+distância euclidiana e resolve ambiguidades comuns em diagramas densos.
+
+\subsection{Modulação Contextual de Severidade STRIDE}
+
+O módulo \texttt{stride\_analyzer.py} foi aprimorado com
+\textbf{modulação de severidade baseada em topologia}. O método
+\texttt{\_build\_topology\_context} analisa se cada componente está
+exposto à internet (\texttt{is\_internet\_facing}), se está protegido por
+firewall/WAF (\texttt{is\_behind\_firewall}), se possui dados sensíveis e
+se está isolado em rede. A severidade das ameaças é então ajustada:
+componentes expostos sem proteção têm risco elevado; componentes atrás de
+WAF com criptografia têm risco reduzido.
+
+\subsection{Mapeamento Canônico de Nomes}
+
+Um dicionário de 70+ mapeamentos canônicos (\texttt{CANONICAL\_NAMES}) e
+60+ correções OCR (\texttt{OCR\_CORRECTIONS}) normaliza variações de nomes
+para formas consistentes. Exemplos: \textit{``Amazon CloudFront''} $\to$
+\textit{``CloudFront''}, \textit{``Azure SQL Database''} $\to$
+\textit{``SQL Database''}, \textit{``Elasticach''} $\to$
+\textit{``ElastiCache''}.
+
+\subsection{Suíte de Testes Automatizados}
+
+O projeto conta com uma suíte de \textbf{146~testes automatizados}
+distribuídos em quatro módulos:
+
+\begin{itemize}
+  \item \texttt{test\_config.py} --- validação de integridade da
+        configuração (tipos, keywords, mapeamentos);
+  \item \texttt{test\_detector.py} --- $\sim$80 testes cobrindo associação
+        espacial, reclassificação OCR, detecção de contêineres, template
+        matching, remoção de artefatos e agrupamento multi-linha;
+  \item \texttt{test\_stride\_analyzer.py} --- análise STRIDE, modulação
+        contextual, geração de ameaças por fluxo;
+  \item \texttt{test\_report\_generator.py} --- geração de relatórios em
+        todos os formatos.
+\end{itemize}
+
+A cobertura de testes garante que cada refinamento incremental não
+introduza regressões nos cenários já validados.
+
+\subsection{O Limite: Dados Reais}
+
+Após todas as otimizações algorítmicas descritas, a análise de erros
+residuais revelou um padrão claro: \textbf{os componentes que o pipeline
+não consegue detectar ou classificar corretamente são aqueles cujos ícones
+ou layouts não estão representados nos 31 diagramas reais anotados}. O
+pipeline atingiu o teto algorítmico --- melhorias adicionais significativas
+requerem \textbf{mais dados} (idealmente 80--100+ diagramas reais anotados
+de múltiplos provedores e estilos visuais).
+
+Esta constatação valida a tese central do trabalho: a transição de
+heurísticas manuais (Fase~1) para aprendizado de máquina (Fases~2--4) e
+refinamento algorítmico intensivo (Fases~5--6) seguiu o caminho correto,
+mas o ganho marginal de cada otimização adicional decresce à medida que o
+fator limitante migra do algoritmo para os dados.
+
+% ====================================================================
+\section{Avaliação: Casos de Teste}
+\label{sec:avaliacao}
+
+A avaliação qualitativa foi realizada em dois diagramas reais de arquitetura
+de nuvem, representando cenários distintos de complexidade.
+
+\subsection{Caso 1 --- Diagrama AWS (Alta Densidade)}
+
+O Caso~1 (Figura~\ref{fig:case1_original}) apresenta uma arquitetura AWS
+complexa com VPC, subnets, availability zones, auto scaling groups,
+load balancers, RDS, ElastiCache, CloudFront, WAF, CloudTrail, Backup e
+outros serviços gerenciados.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.88\textwidth]{assets/Fig1.png}
+  \caption{Caso~1: diagrama de arquitetura AWS (entrada do sistema).}
+  \label{fig:case1_original}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{assets/Fig1_heuristic_detections.png}
+    \caption{Detecção heurística: 16~comp., 6~\texttt{unknown} (37{,}5\%).}
+    \label{fig:case1_heur}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{assets/Fig1_v3_detections.png}
+    \caption{Detecção v3 + OCR: 17~comp., 0~\texttt{unknown}, 12~tipos.}
+    \label{fig:case1_v3}
+  \end{subfigure}
+  \caption{Evolução da detecção no Caso~1: de heurístico (esquerda) para
+           YOLO v3 + OCR (direita).}
+  \label{fig:case1_comparison}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Componentes detectados no Caso~1 pelo modelo v3.}
+\label{tab:case1_components}
+\small
+\begin{tabular}{rlll}
+\toprule
+\textbf{\#} & \textbf{Tipo} & \textbf{Nome (OCR)} & \textbf{Conf.} \\
+\midrule
+1  & cdn            & Amazon CloudFront           & 0{,}99 \\
+2  & compute        & SEI / SIP                   & 0{,}98 \\
+3  & database       & Amazon RDS Primary          & 0{,}98 \\
+4  & monitoring     & AWS CloudTrail              & 0{,}98 \\
+5  & auto\_scaling  & Auto Scaling Solr           & 0{,}98 \\
+6  & compute        & SEI / SIP                   & 0{,}98 \\
+7  & cache          & Amazon ElastiCache          & 0{,}97 \\
+8  & auto\_scaling  & Auto Scaling API Server     & 0{,}97 \\
+9  & load\_balancer & Application Load Balancer   & 0{,}97 \\
+10 & database       & Amazon RDS Secondary        & 0{,}97 \\
+11 & cloud\_service & Amazon Simple               & 0{,}97 \\
+12 & user           & Usuários SEI                & 0{,}97 \\
+13 & load\_balancer & Application Load Balancer   & 0{,}97 \\
+14 & load\_balancer & Application Load Balancer   & 0{,}97 \\
+15 & waf            & AWS WAF                     & 0{,}70 \\
+16 & web\_service   & Service                     & 0{,}70 \\
+17 & backup         & AWS Backup                  & 0{,}66 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Discussão.}
+O modelo v3 detectou \textbf{17 componentes} com \textbf{12 tipos distintos}
+e \textbf{nenhum \texttt{unknown}}, contra 16 componentes com 6
+\texttt{unknown} na versão heurística. Destaca-se a correta identificação de
+três instâncias de \texttt{load\_balancer} (via concatenação OCR do label
+multi-linha ``Application Load Balancer''), a reclassificação de
+\texttt{cloud\_service} $\rightarrow$ \texttt{monitoring} para o
+\textit{AWS CloudTrail}, e a detecção de \texttt{waf} e \texttt{backup}
+(ausentes na heurística). O único item parcialmente impreciso é o componente
+\#11 (``Amazon Simple''), cujo texto OCR incompleto impediu a classificação
+como \texttt{email} (SES) ou \texttt{storage} (S3).
+
+\subsection{Caso 2 --- Diagrama Azure (Integração de Serviços)}
+
+O Caso~2 (Figura~\ref{fig:case2_original}) apresenta uma arquitetura Azure
+com API Management, Logic Apps, serviços SaaS, Developer Portal e
+integração REST/SOAP.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.88\textwidth]{assets/Fig2.png}
+  \caption{Caso~2: diagrama de arquitetura Azure (entrada do sistema).}
+  \label{fig:case2_original}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{assets/Fig2_heuristic_detections.png}
+    \caption{Detecção heurística: 9~comp., 1~\texttt{unknown}.}
+    \label{fig:case2_heur}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[t]{0.48\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{assets/Fig2_v3_detections.png}
+    \caption{Detecção v3 + OCR: 11~comp., 0~\texttt{unknown}.}
+    \label{fig:case2_v3}
+  \end{subfigure}
+  \caption{Evolução da detecção no Caso~2: de heurístico (esquerda) para
+           YOLO v3 + OCR (direita).}
+  \label{fig:case2_comparison}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Componentes detectados no Caso~2 pelo modelo v3.}
+\label{tab:case2_components}
+\small
+\begin{tabular}{rlll}
+\toprule
+\textbf{\#} & \textbf{Tipo} & \textbf{Nome (OCR)} & \textbf{Conf.} \\
+\midrule
+1  & application      & Microsoft                 & 0{,}99 \\
+2  & user             & Application               & 0{,}98 \\
+3  & vpc              & VPC                        & 0{,}98 \\
+4  & developer\_portal& Developer Portal           & 0{,}98 \\
+5  & api              & API Gateway                & 0{,}97 \\
+6  & web\_service     & SOAP                       & 0{,}97 \\
+7  & api              & REST                       & 0{,}96 \\
+8  & azure\_services  & SaaS Services              & 0{,}96 \\
+9  & logic\_apps      & Logic Apps                 & 0{,}93 \\
+10 & azure\_services  & Azure Services             & 0{,}90 \\
+11 & resource\_group  & Resource Group             & 0{,}70 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Discussão.}
+O Caso~2 apresentou melhoria incremental (de 9 para 11 componentes), com
+a adição de \texttt{vpc} e \texttt{resource\_group} que a heurística não
+capturava. Todos os componentes foram classificados corretamente, com
+exceção do item~\#1 (``Microsoft'') que deveria ser classificado como
+\texttt{security} (Microsoft Entra ID), mas o OCR capturou apenas a
+palavra ``Microsoft'' isolada, sem o contexto necessário para desambiguação.
+
+% ====================================================================
+\section{Análise STRIDE}
+\label{sec:stride}
+
+O módulo \texttt{stride\_analyzer.py} aplica a metodologia STRIDE sobre os
+componentes detectados, utilizando uma base de conhecimento com
+\textbf{114 ameaças específicas distribuídas em 27 tipos de componentes},
+cobrindo todas as classes reconhecidas pelo detector. Além das ameaças por
+componente, o analisador gera \textbf{ameaças em fluxos de dados}
+(\textit{connection threats}) entre pares de componentes, identificando
+riscos de interceptação, \textit{man-in-the-middle}, pivotagem lateral e
+escalação de privilégio baseados nos tipos de origem e destino de cada
+conexão detectada.
+
+\subsection{Base de Conhecimento}
+
+Cada componente é analisado contra as seis categorias STRIDE. O sistema
+atribui:
+\begin{itemize}
+  \item \textbf{Severidade}: Critical, High, Medium, Low;
+  \item \textbf{Probabilidade} (\textit{likelihood}): High, Medium, Low;
+  \item \textbf{Score de risco}:
+  $\text{score} = w_{\text{sev}} \times w_{\text{prob}}$,
+  onde $w_{\text{sev}} \in \{4, 3, 2, 1\}$ e
+  $w_{\text{prob}} \in \{3, 2, 1\}$;
+  \item \textbf{Mitigações} específicas e \textbf{referências} normativas
+        (OWASP Top~10, CWE, AWS Well-Architected, Azure Security Best
+        Practices).
+\end{itemize}
+
+Os níveis de risco são classificados como: $\geq 9$~Crítico,
+$\geq 6$~Alto, $\geq 3$~Médio, $< 3$~Baixo.
+
+\subsection{Exemplo de Saída STRIDE}
+
+A Tabela~\ref{tab:stride_example} ilustra ameaças identificadas para
+componentes do Caso~1.
+
+\begin{table}[H]
+\centering
+\caption{Exemplo de ameaças STRIDE geradas para componentes do Caso~1.}
+\label{tab:stride_example}
+\small
+\begin{tabularx}{\textwidth}{llcX}
+\toprule
+\textbf{Componente} & \textbf{Categoria} & \textbf{Risco} & \textbf{Mitigação} \\
+\midrule
+load\_balancer & Spoofing     & Alto   & Autenticação mútua TLS, validar X-Forwarded-For. \\
+database       & Tampering    & Crítico & RBAC granular, prepared statements, backup contínuo. \\
+user           & Elev.~Priv.  & Crítico & RBAC rígido, re-autenticação para operações sensíveis. \\
+container      & Elev.~Priv.  & Crítico & Non-root, Seccomp/AppArmor, Pod Security Standards. \\
+storage        & Info.~Disc.  & Crítico & S3 Block Public Access, criptografia em repouso. \\
+message\_queue  & Tampering    & Alto  & Criptografia em trânsito (TLS), assinatura digital. \\
+waf            & Spoofing     & Alto   & Normalização de encoding, regras anti-bypass. \\
+backup         & Tampering    & Crítico & Vault Lock, imutabilidade, cross-account vault. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ====================================================================
+\section{Integração com LLM (Opcional)}
+\label{sec:llm}
+
+O sistema suporta integração opcional com LLM local via
+Ollama~\cite{ollama} (modelo Qwen2.5:14b). Três funcionalidades são
+habilitadas pela flag \texttt{--use-llm}:
+
+\begin{enumerate}
+  \item \textbf{Correção OCR em lote (Passe~4)}: conforme descrito na
+        Seção~\ref{sec:fase6}, o LLM recebe todos os textos OCR e o
+        contexto de diagramas de arquitetura para corrigir erros de
+        leitura (e.g., \textit{``Elasticach''} $\rightarrow$
+        \textit{``ElastiCache''}) e validar tipos atribuídos;
+  \item \textbf{Revisão de classificação}: componentes classificados como
+        tipos genéricos são reavaliados pelo LLM com base no texto
+        associado, vizinhança espacial e provedor de nuvem;
+  \item \textbf{Análise Executiva}: após a geração do modelo de ameaças
+        STRIDE, o resumo estruturado (componentes, tipos, distribuição de
+        severidade e fluxos de dados) é enviado ao LLM, que produz uma
+        \textbf{análise executiva em linguagem natural} cobrindo cinco
+        dimensões: visão geral dos riscos, pontos críticos, padrões
+        observados, recomendações prioritárias e considerações de
+        \textit{compliance} (LGPD, PCI-DSS, SOC~2). Essa seção é incluída
+        automaticamente nos relatórios PDF, Markdown e \LaTeX.
+\end{enumerate}
+
+A integração com LLM é opcional e \textbf{não é necessária} para o
+funcionamento do pipeline --- os refinamentos OCR-guiados já cobrem a
+maioria dos casos. A análise executiva agrega valor interpretativo, mas
+todos os dados factuais (ameaças, mitigações, scoring) são gerados pela
+base de conhecimento determinística.
+
+% ====================================================================
+\section{Discussão e Lições Aprendidas}
+\label{sec:discussao}
+
+\subsection{Evolução Quantitativa}
+
+A Tabela~\ref{tab:evolution} sintetiza a evolução do sistema ao longo das
+fases de desenvolvimento.
+
+\begin{table}[H]
+\centering
+\caption{Evolução do sistema: da heurística ao pipeline otimizado (Fase~6).}
+\label{tab:evolution}
+\small
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Métrica} & \textbf{Heurístico} & \textbf{v1} & \textbf{v2} & \textbf{v3} & \textbf{v3+Fase~6} \\
+\midrule
+mAP\textsubscript{50}          & N/A   & 0{,}865 & 0{,}817 & 0{,}947 & \textbf{0{,}947\textsuperscript{*}} \\
+Comp.~detectados (Caso~1)      & 16    & ---     & ---     & 17      & \textbf{17} \\
+\texttt{unknown} (Caso~1)      & 6     & ---     & ---     & 0       & \textbf{0} \\
+Tipos distintos (Caso~1)       & 8     & ---     & ---     & 12      & \textbf{12} \\
+Comp.~detectados (Caso~2)      & 9     & ---     & ---     & 11      & \textbf{11} \\
+\texttt{unknown} (Caso~2)      & 1     & ---     & ---     & 0       & \textbf{0} \\
+Artefatos removidos            & ---   & ---     & ---     & ---     & \textbf{sim} \\
+Passes de detecção             & 1     & 1       & 1       & 1       & \textbf{4} \\
+Testes automatizados           & 0     & 0       & 0       & 0       & \textbf{146} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent\textsuperscript{*}O mAP\textsubscript{50} refere-se ao modelo YOLO
+v3, que permanece o mesmo. A Fase~6 atua no pipeline de inferência, não no
+modelo; seus ganhos se manifestam na qualidade das classificações e na
+redução de ruído, não na métrica de detecção do modelo em si.
+
+\subsection{Principais Lições}
+
+\begin{enumerate}
+  \item \textbf{Heurísticas são um overfitting implícito}: a abordagem
+        puramente heurística (Fase~1) produzia resultados visualmente
+        convincentes para os casos de teste originais, mas falhava em
+        qualquer diagrama com layout, cores ou estilo diferentes.
+        Analogamente a um modelo com overfitting, as heurísticas estavam
+        ``ajustadas'' a um conjunto de validação específico. A migração para
+        aprendizado de máquina foi essencial para obter generalização;
+  \item \textbf{Dados reais são indispensáveis}: dados sintéticos
+        fornecem uma base, mas o \textit{domain gap} para diagramas reais
+        é severo. A anotação de apenas 31 imagens reais (587 boxes) foi
+        suficiente para melhorias significativas;
+  \item \textbf{Capacidade do modelo importa}: o upgrade de YOLOv8n (3M
+        params) para YOLOv8s (11M params) foi determinante, pois o modelo
+        menor não conseguia aprender padrões de ambos os domínios;
+  \item \textbf{Augmentações devem respeitar o domínio}: desabilitar
+        flips e rotações para diagramas foi crucial, pois essas
+        transformações degeneravam textos e layouts;
+  \item \textbf{OCR complementa visão}: a reclassificação OCR-guiada
+        resolve ambiguidades visuais que o YOLO não consegue distinguir
+        (e.g., muitos ícones AWS são visualmente semelhantes);
+  \item \textbf{Pipeline incremental permite validação}: cada fase
+        produziu artefatos avaliáveis, permitindo decisões informadas sobre
+        os próximos passos;
+  \item \textbf{O teto algorítmico existe}: após as otimizações da Fase~6,
+        o ganho marginal de cada refinamento adicional diminui. O fator
+        limitante migrou do algoritmo para os dados --- mais diagramas
+        reais anotados são o caminho para o próximo salto de qualidade;
+  \item \textbf{Testes automatizados são escudo contra regressões}: com
+        146~testes cobrindo o pipeline completo, cada novo refinamento pôde
+        ser validado sem risco de degradar cenários anteriores.
+\end{enumerate}
+
+\subsection{O Papel dos Dados Sintéticos: Análise Crítica}
+\label{sec:sinteticos}
+
+A utilização de dados sintéticos no treinamento merece uma discussão
+aprofundada, pois representa tanto uma das principais contribuições
+quanto uma das maiores fontes de complexidade deste trabalho.
+
+\subsubsection{Contribuição Positiva}
+
+O dataset sintético de 1.000 imagens geradas programaticamente
+(\texttt{synthetic\_dataset\_generator.py}) forneceu a
+\textbf{base inicial} que permitiu treinar o modelo v1 sem nenhuma
+anotação manual. Cada imagem continha combinações aleatórias de
+componentes com posições, escalas e estilos variados, garantindo que todas
+as 28~classes tivessem representação suficiente no treinamento.
+
+O modelo v1 (treinado exclusivamente com dados sintéticos) já atingiu
+mAP\textsubscript{50} = 0{,}865 no conjunto de validação sintético,
+demonstrando que \textbf{é possível obter um detector funcional sem
+nenhum dado real anotado}.
+
+\subsubsection{O \textit{Domain Gap}}
+
+Entretanto, quando aplicado a diagramas reais, o modelo v1 apresentou
+\textbf{zero detecções em 16 das 28 classes}. Este \textit{domain gap}
+--- a diferença entre a distribuição dos dados sintéticos e dos dados
+reais --- é um problema amplamente documentado na
+literatura~\cite{tremblay2018, tobin2017}.
+
+Os dados sintéticos diferiam dos reais em múltiplas dimensões:
+\begin{itemize}
+  \item \textbf{Layout}: diagramas reais têm hierarquias visuais
+        (contêineres aninhados, zonas de disponibilidade), enquanto os
+        sintéticos posicionavam componentes aleatoriamente;
+  \item \textbf{Escala}: ícones em diagramas reais variam
+        significativamente de tamanho conforme sua importância ou o estilo
+        do autor, enquanto os sintéticos usavam escalas mais uniformes;
+  \item \textbf{Contexto visual}: diagramas reais contêm setas, labels
+        textuais, legendas, cores de fundo por seção e outros elementos
+        que não existiam nos dados sintéticos;
+  \item \textbf{Estilo de ícones}: diagrams reais misturam versões de
+        ícones (AWS 2019 vs.\ 2023, Azure ``flat'' vs.\ ``outline''),
+        enquanto os sintéticos utilizavam um conjunto fixo.
+\end{itemize}
+
+\subsubsection{Mistura Sintético + Real}
+
+A solução adotada --- misturar 730 imagens sintéticas com 31 imagens
+reais no treinamento (v2) --- trouxe resultados mistos. O
+mAP\textsubscript{50} \textit{caiu} de 0{,}865 (v1, avaliado em dados
+sintéticos) para 0{,}817 (v2, avaliado em dados mistos), mas a
+\textbf{qualidade real das detecções em diagramas verdadeiros melhorou
+drasticamente}. O paradoxo se explica: o v1 obtinha alta acurácia em
+dados do mesmo domínio (sintético $\to$ sintético), mas falhava no
+domínio-alvo (sintético $\to$ real).
+
+\subsubsection{Estado da Arte: Dados Sintéticos na Pesquisa Acadêmica}
+
+A utilização de dados sintéticos misturados com dados reais é um tema
+\textbf{em voga na pesquisa acadêmica atual}.
+Tremblay et al.~\cite{tremblay2018} demonstraram que \textit{Domain
+Randomization} --- a geração de dados sintéticos com variações
+extremas de texturas, iluminação e contexto --- pode competir com
+\textit{fine-tuning} em dados reais para detecção de objetos.
+Tobin et al.~\cite{tobin2017} mostraram que randomização de domínio
+permite transferir políticas de simulação para robôs reais.
+
+Mais recentemente, a geração de dados sintéticos com modelos
+generativos (GANs e modelos de difusão)~\cite{azizi2023} tem mostrado
+resultados promissores: imagens sintéticas geradas por difusão
+condicionada podem melhorar classificadores de imagens médicas e
+detecção de objetos raros, especialmente quando combinadas com dados
+reais. Besnier et al.~\cite{besnier2020} demonstraram que dados
+sintéticos gerados por GANs condicionais melhoram o desempenho em
+classes sub-representadas.
+
+No contexto deste trabalho, a experiência confirma a
+recomendação da literatura: dados sintéticos são um \textbf{ponto de
+partida válido} para \textit{bootstrap} de modelos, mas
+\textbf{não substituem dados reais}. A estratégia ótima é um
+\textit{curriculum} progressivo: (1)~pré-treinar com sintéticos para
+aprender padrões básicos de forma, (2)~adicionar dados reais para
+fechar o \textit{domain gap}, e (3)~ajustar o balanço da mistura
+conforme mais dados reais ficam disponíveis.
+
+% ====================================================================
+\section{Conclusões}
+\label{sec:conclusao}
+
+Este trabalho narrou a jornada completa de construção de um sistema de
+\textit{Threat Modeling} STRIDE automatizado a partir de diagramas de
+arquitetura --- desde uma abordagem puramente heurística que se comportava
+como um \textbf{modelo overfittado} para imagens específicas, passando pela
+construção progressiva de um detector YOLOv8 (v1~$\to$~v2~$\to$~v3), até
+o estresse máximo do pipeline com otimizações avançadas na Fase~6.
+
+\subsection{A Narrativa do Overfitting ao Aprendizado}
+
+A Fase~1 demonstrou um fenômeno instrutivo: é possível construir um
+sistema que \textit{parece} funcionar bem quando avaliado em um conjunto
+limitado de exemplos, mas que na verdade está implicitamente overfittado
+às idiossincrasias desses exemplos. As heurísticas HSV, os limiares de
+área e as regras de associação espacial eram, na prática, hiperparâmetros
+ajustados manualmente para dois diagramas. A migração para aprendizado de
+máquina (Fases~2--4) foi a solução estrutural correta.
+
+\subsection{Estressando o Pipeline}
+
+A Fase~6 representou a tentativa de extrair o máximo do pipeline sem
+adicionar dados novos. Foram implementados quatro passes de detecção
+(contêineres $\to$ YOLO+OCR $\to$ template matching $\to$ LLM),
+remoção de artefatos, agrupamento inteligente de labels, scoring
+ponderado de associação espacial, modulação contextual de severidade
+STRIDE e uma suíte de 146~testes automatizados. O resultado confirmou
+que o \textbf{teto algorítmico foi atingido}: melhorias adicionais
+dependem fundamentalmente de mais dados reais anotados.
+
+\subsection{Resultados Consolidados}
+
+O sistema final apresenta:
+
+\begin{itemize}
+  \item \textbf{mAP\textsubscript{50} = 0{,}947} no modelo v3, superando
+        a referência v1 em +8{,}2 pontos percentuais e a v2 em +13{,}0
+        pontos percentuais;
+  \item \textbf{Zero componentes \texttt{unknown}} nos dois casos de teste,
+        contra 37{,}5\% na abordagem heurística;
+  \item \textbf{12 tipos distintos} de componentes detectados
+        corretamente no Caso~1 (AWS);
+  \item \textbf{Pipeline de 4 passes} robusto: detecção hierárquica de
+        contêineres, YOLO+OCR com reclassificação, template matching com
+        ícones de referência, e correção final por LLM;
+  \item \textbf{Análise STRIDE contextual}: 114 ameaças para 27 tipos,
+        com modulação de severidade baseada em topologia (exposição à
+        internet, proteção por firewall, isolamento de rede);
+  \item Geração de relatórios em três formatos (PDF, Markdown, \LaTeX)
+        com análise executiva opcional via LLM;
+  \item \textbf{146~testes automatizados} garantindo estabilidade do
+        pipeline.
+\end{itemize}
+
+\subsection{Contribuição Acadêmica}
+
+Além do sistema em si, o trabalho contribui com três lições generalizáveis:
+(1)~heurísticas manuais calibradas em poucos exemplos são uma forma de
+overfitting que não se manifesta em métricas de validação limitadas;
+(2)~dados sintéticos são um \textit{bootstrap} eficaz, mas o
+\textit{domain gap} exige dados reais para fechar --- tema alinhado com a
+pesquisa acadêmica atual~\cite{tremblay2018, azizi2023}; e (3)~o
+investimento em refinamentos algorítmicos tem retornos decrescentes
+quando o gargalo é a diversidade dos dados de treinamento.
+
+\subsection{Trabalhos Futuros}
+
+\begin{itemize}
+  \item \textbf{Expansão do dataset real}: anotar 80--100+ diagramas reais
+        de múltiplos provedores (AWS, Azure, GCP) e estilos visuais,
+        quebrando o teto imposto pela limitação de dados atual;
+  \item \textbf{Geração sintética avançada}: explorar modelos de difusão
+        condicionada~\cite{azizi2023} para gerar diagramas sintéticos mais
+        realistas, reduzindo o \textit{domain gap};
+  \item \textbf{Detecção visual de conexões}: substituir a inferência
+        de conexões por proximidade por detecção de setas e linhas
+        via segmentação semântica ou \textit{line detection};
+  \item \textbf{Interface web}: construir front-end para upload de
+        diagramas e visualização interativa dos resultados STRIDE;
+  \item \textbf{Fine-tuning de LLM}: ajustar um modelo de linguagem menor
+        especificamente para \textit{threat modeling}, melhorando a
+        qualidade das análises executivas;
+  \item \textbf{Avaliação multi-diagrama}: criar um benchmark formal com
+        20+ diagramas anotados para avaliação quantitativa sistemática
+        do pipeline completo (incluindo classificação de tipos).
+\end{itemize}
+
+% ====================================================================
+\begin{thebibliography}{99}
+
+\bibitem{stride}
+Microsoft Corporation.
+\textit{The STRIDE Threat Model}.
+Microsoft Security Engineering, 2002.
+Disponível em: \url{https://learn.microsoft.com/en-us/azure/security/develop/threat-modeling-tool-threats}.
+
+\bibitem{yolov8}
+Jocher, G.; Chaurasia, A.; Qiu, J.
+\textit{Ultralytics YOLO} (versão 8.0), 2023.
+Disponível em: \url{https://github.com/ultralytics/ultralytics}.
+
+\bibitem{easyocr}
+JaidedAI.
+\textit{EasyOCR: Ready-to-use OCR with 80+ supported languages}, 2020.
+Disponível em: \url{https://github.com/JaidedAI/EasyOCR}.
+
+\bibitem{ollama}
+Ollama, Inc.
+\textit{Ollama: Get up and running with large language models locally}, 2024.
+Disponível em: \url{https://ollama.com}.
+
+\bibitem{owasp2021}
+OWASP Foundation.
+\textit{OWASP Top 10 --- 2021}.
+Disponível em: \url{https://owasp.org/Top10/}.
+
+\bibitem{owaspapi}
+OWASP Foundation.
+\textit{OWASP API Security Top 10 --- 2023}.
+Disponível em: \url{https://owasp.org/www-project-api-security/}.
+
+\bibitem{aws_wa}
+Amazon Web Services.
+\textit{AWS Well-Architected Framework --- Security Pillar}, 2024.
+Disponível em: \url{https://docs.aws.amazon.com/wellarchitected/latest/security-pillar/}.
+
+\bibitem{tremblay2018}
+Tremblay, J.; Prakash, A.; Acuna, D.; Brober, M.; Jampani, V.;
+Anil, C.; To, T.; Cameracci, E.; Boochoon, S.; Birchfield, S.
+\textit{Training Deep Networks with Synthetic Data: Bridging the
+Reality Gap by Domain Randomization}.
+In: CVPR Workshops, 2018.
+
+\bibitem{tobin2017}
+Tobin, J.; Fong, R.; Ray, A.; Schneider, J.; Zaremba, W.; Abbeel, P.
+\textit{Domain Randomization for Transferring Deep Neural Networks
+from Simulation to the Real World}.
+In: IEEE/RSJ International Conference on Intelligent Robots and
+Systems (IROS), 2017.
+
+\bibitem{azizi2023}
+Azizi, S.; Kornblith, S.; Saharia, C.; Norouzi, M.; Fleet, D.~J.
+\textit{Synthetic Data from Diffusion Models Improves ImageNet
+Classification}.
+Transactions on Machine Learning Research (TMLR), 2023.
+
+\bibitem{besnier2020}
+Besnier, V.; Jain, H.; Bursuc, A.; Cord, M.; Pérez, P.
+\textit{This Dataset Does Not Exist: Training Models from
+Generated Images}.
+In: IEEE International Conference on Acoustics, Speech and Signal
+Processing (ICASSP), 2020.
+
+\end{thebibliography}
+
+\end{document}

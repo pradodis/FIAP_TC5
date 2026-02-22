@@ -1,0 +1,107 @@
+# ==============================================================
+# .gitignore — FIAP Tech Challenge 5
+# ==============================================================
+
+# ── Ambiente Virtual Python ──
+fiap/
+venv/
+env/
+.venv/
+.Python
+
+# ── Bytecode / Cache ──
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.cache/
+
+# ── IDE ──
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ── Pesos pré-treinados (baixáveis do Ultralytics) ──
+yolov8n.pt
+yolov8s.pt
+yolov8m.pt
+
+# ── Modelos obsoletos (v1, v2) e pesos treinados ──
+models/component_detector/
+models/component_detector_v2/
+models/component_detector_v3/weights/best.pt
+models/component_detector_v3/weights/last.pt
+models/component_detector_v3/events.out.*
+models/component_detector_v3/train_batch*.jpg
+models/component_detector_v3/labels.jpg
+models/component_detector_v3/labels_correlogram.jpg
+
+# ── Datasets gerados (regeneráveis) ──
+synthetic_dataset/
+mixed_dataset/
+dataset/
+
+# ── Ícones brutos AWS (antes de classificação) ──
+icons_aws/
+
+# ── Runs YOLO (cache de treino) ──
+runs/
+YOLOv8/
+
+# ── Output gerado (exceto exemplos) ──
+output_dir/*.pdf
+output_dir/*.md
+output_dir/*.tex
+output_dir/*.png
+
+# ── LaTeX build artifacts ──
+relatorio/*.aux
+relatorio/*.log
+relatorio/*.out
+relatorio/*.toc
+relatorio/*.synctex*
+relatorio/build/
+relatorio/*_backup.tex
+
+# ── Logs de treino ──
+*.log
+logs/
+
+# ── Backups ──
+*.bak
+
+# ── Arquivos de instrução e testes locais ──
+tests/
+instrucao.md
+
+# ── Imagens temp / debug ──
+ignore_img/
+test_caso1_fixed_detections.png
+fluxograma.png
+logicapps.png
+
+# ── Arquivos grandes ──
+*.zip
+*.tar.gz
+*.rar
+
+# ── Credenciais ──
+.env
+credentials.json
+secrets.yaml
+
+# ── OS ──
+Thumbs.db
+.DS_Store
+
+# ── Jupyter ──
+.ipynb_checkpoints/
+
+# ── Pacotes ──
+*.egg-info/
+*.egg
+dist/
+build/
+wheels/

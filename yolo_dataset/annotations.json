@@ -1,0 +1,69 @@
+{
+  "images": [
+    {
+      "filename": "applicationloadbalancer.png",
+      "path": "templates\\applicationloadbalancer.png",
+      "boxes": [
+        {
+          "x1": 2,
+          "y1": 2,
+          "x2": 252,
+          "y2": 245,
+          "class": "application"
+        }
+      ]
+    },
+    {
+      "filename": "autoscaling.png",
+      "path": "templates\\autoscaling.png",
+      "boxes": [
+        {
+          "x1": 2,
+          "y1": 1,
+          "x2": 108,
+          "y2": 109,
+          "class": "auto_scaling"
+        }
+      ]
+    },
+    {
+      "filename": "cloudtrail.png",
+      "path": "templates\\cloudtrail.png",
+      "boxes": [
+        {
+          "x1": 6,
+          "y1": 5,
+          "x2": 226,
+          "y2": 224,
+          "class": "cloud_service"
+        }
+      ]
+    },
+    {
+      "filename": "cloudwatch.png",
+      "path": "templates\\cloudwatch.png",
+      "boxes": [
+        {
+          "x1": 4,
+          "y1": 5,
+          "x2": 222,
+          "y2": 223,
+          "class": "cloud_service"
+        }
+      ]
+    },
+    {
+      "filename": "compute.png",
+      "path": "templates\\compute.png",
+      "boxes": [
+        {
+          "x1": 22,
+          "y1": 22,
+          "x2": 239,
+          "y2": 240,
+          "class": "compute"
+        }
+      ]
+    }
+  ]
+}
