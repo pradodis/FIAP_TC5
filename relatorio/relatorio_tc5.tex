@@ -52,7 +52,6 @@
   Visão Computacional e Aprendizado Profundo%
 }
 \author{
-  \textit{(preencha com seu(s) nome(s))}\\
   Pós-graduação em Machine Learning Engineering --- FIAP
 }
 \date{\today}
@@ -72,16 +71,30 @@ uma abordagem puramente heurística --- que se comportava como um
 originais de teste mas falhando diante de novos diagramas --- até a
 construção de um pipeline híbrido de múltiplos passes com detector YOLOv8
 treinado em 28~classes, OCR multi-escala, \textit{template matching},
-correção por LLM e análise STRIDE contextual. O pipeline foi
-\textbf{estressado ao máximo} com refinamentos sucessivos --- detecção
-hierárquica de contêineres, remoção de artefatos, agrupamento de labels
-multi-linha, modulação de severidade por topologia --- até que o
-\textbf{fator limitante} deixou de ser o algoritmo e passou a ser a
-quantidade de imagens reais anotadas. O modelo final (v3, YOLOv8s) atingiu
-\textbf{mAP\textsubscript{50} = 0{,}9466} e \textbf{mAP\textsubscript{50--95} =
-0{,}9407}. O trabalho também discute o papel de dados sintéticos misturados
-com dados reais no treinamento, tema em voga na pesquisa acadêmica atual, e
-validou o sistema com uma suíte de 146~testes automatizados.
+correção por LLM e análise STRIDE contextual.
+
+Um dos pontos centrais do trabalho é a \textbf{sinergia entre YOLO e OCR}:
+o detector visual localiza componentes no diagrama enquanto o OCR extrai
+textos que permitem reclassificar e desambiguar tipos --- nenhuma das
+técnicas isoladamente alcançaria a mesma qualidade. Outro diferencial é o
+\textbf{treinamento com dados reais aumentado por dados sintéticos}: 31
+diagramas reais anotados manualmente foram combinados com 1.000 imagens
+sintéticas geradas proceduralmente, tema alinhado com a pesquisa acadêmica
+atual sobre \textit{domain randomization}. A integração com LLM local
+(Qwen2.5:14b via Ollama) adiciona duas camadas de valor: \textbf{revisão
+inteligente do OCR} --- corrigindo erros de leitura em nomes de serviços
+de nuvem --- e \textbf{geração de resumo executivo} --- produzindo uma
+análise contextualizada de riscos em linguagem natural.
+
+O pipeline foi \textbf{estressado ao máximo} com refinamentos
+sucessivos --- detecção hierárquica de contêineres, remoção de artefatos,
+agrupamento de labels multi-linha, modulação de severidade por topologia
+--- até que o \textbf{fator limitante} deixou de ser o algoritmo e
+passou a ser a quantidade de imagens reais anotadas. O modelo final (v3,
+YOLOv8s) atingiu \textbf{mAP\textsubscript{50} = 0{,}947} e
+\textbf{mAP\textsubscript{50--95} = 0{,}941}, com \textbf{zero componentes
+\texttt{unknown}} nos dois casos de teste. O sistema foi validado com
+uma suíte de 146~testes automatizados.
 \end{abstract}
 
 \tableofcontents
@@ -964,11 +977,127 @@ habilitadas pela flag \texttt{--use-llm}:
         automaticamente nos relatórios PDF, Markdown e \LaTeX.
 \end{enumerate}
 
-A integração com LLM é opcional e \textbf{não é necessária} para o
-funcionamento do pipeline --- os refinamentos OCR-guiados já cobrem a
-maioria dos casos. A análise executiva agrega valor interpretativo, mas
-todos os dados factuais (ameaças, mitigações, scoring) são gerados pela
-base de conhecimento determinística.
+\subsection{O LLM como Revisor do OCR}
+
+Um dos diferenciais deste trabalho é o uso do LLM não como substituto do
+OCR, mas como \textbf{revisor inteligente}. O OCR (EasyOCR) executa a
+extração primária de texto --- rápida e determinística --- e o LLM atua
+como camada de correção que compreende o domínio semântico de nomes de
+serviços de nuvem. Essa abordagem em dois estágios combina o melhor de
+ambos os mundos: a velocidade e reprodutibilidade do OCR com a
+capacidade de raciocínio contextual do LLM.
+
+Exemplos de correções realizadas pelo LLM:
+\begin{itemize}
+  \item \textit{``Elasticach''} $\rightarrow$ \textit{``ElastiCache''}
+        (erro típico de OCR com caracteres similares);
+  \item \textit{``Cloud Front''} $\rightarrow$ \textit{``CloudFront''}
+        (fragmentação de palavra composta);
+  \item \textit{``Amazon Simple''} $\rightarrow$ \textit{``Amazon SES''}
+        (contextualização por vizinhança no diagrama).
+\end{itemize}
+
+\subsection{Resumo Executivo Gerado por LLM}
+
+A geração do resumo executivo pelo LLM transforma dados técnicos
+estruturados (tabelas de ameaças, scores numéricos) em uma
+\textbf{narrativa interpretativa} voltada para stakeholders não-técnicos.
+O LLM recebe como entrada o modelo de ameaças completo --- incluindo
+componentes detectados, categorias STRIDE, distribuição de severidades e
+fluxos de dados --- e produz um relatório analítico que contextualiza os
+riscos, identifica padrões recorrentes e prioriza recomendações.
+
+Essa funcionalidade é \textbf{exclusivamente aditiva}: todos os dados
+factuais (ameaças, mitigações, scoring) são gerados pela base de
+conhecimento determinística, garantindo reprodutibilidade. O LLM agrega
+apenas a camada interpretativa, sem alterar a análise técnica subjacente.
+
+\subsection{Arquitetura Opcional e Graceful Degradation}
+
+A integração com LLM é \textbf{opcional} e o pipeline opera normalmente
+sem ela. Os refinamentos OCR-guiados (dicionários de correção,
+\textit{word-boundary matching}, mapeamentos canônicos) já cobrem a
+maioria dos casos comuns. Quando o Ollama não está disponível, o sistema
+degrada graciosamente: as correções via dicionário são aplicadas, e o
+relatório é gerado sem a seção de análise executiva. Essa decisão
+arquitetural garante que o pipeline possa ser executado em qualquer
+ambiente, inclusive sem GPU para inferência LLM.
+
+% ====================================================================
+\section{Execução Final e Validação}
+\label{sec:execucao_final}
+
+Após todas as fases de desenvolvimento e otimização, o sistema foi executado
+em sua configuração completa para validação final dos dois casos de teste.
+O comando utilizado foi:
+
+\begin{lstlisting}[language=bash]
+python app.py --image Fig1.png --use-llm --gpu --visualize \
+  --model models/component_detector_v3/weights/best.pt --o Final
+\end{lstlisting}
+
+Esta execução ativa todos os componentes do pipeline simultaneamente:
+\begin{itemize}
+  \item \textbf{Modelo YOLO v3} (YOLOv8s, 11M parâmetros) com inferência em
+        GPU para detecção visual de componentes;
+  \item \textbf{OCR multi-escala} (EasyOCR) para extração de textos e
+        reclassificação;
+  \item \textbf{Template matching} com biblioteca de 1.194 ícones
+        classificados;
+  \item \textbf{Revisão LLM} (Qwen2.5:14b via Ollama) para correção de OCR
+        em lote e validação de tipos;
+  \item \textbf{Análise executiva LLM} para geração de resumo contextualizado;
+  \item \textbf{Visualização} com imagens de detecção e OCR salvas para
+        verificação.
+\end{itemize}
+
+\subsection{Sinergia YOLO + OCR: O Diferencial do Pipeline}
+
+O resultado final demonstra que a \textbf{combinação de YOLO com OCR} é
+significativamente mais poderosa do que qualquer uma das técnicas
+isoladamente:
+
+\begin{itemize}
+  \item O \textbf{YOLO} localiza componentes com alta precisão espacial
+        (\textit{bounding boxes} com confiança $>$ 0{,}90 para a maioria dos
+        componentes), mas frequentemente atribui tipos genéricos
+        (\texttt{cloud\_service}, \texttt{compute}) a ícones visualmente
+        semelhantes;
+  \item O \textbf{OCR} extrai os rótulos textuais adjacentes aos ícones e
+        permite reclassificação precisa (e.g., \textit{``AWS CloudTrail''}
+        reclassifica \texttt{cloud\_service} $\rightarrow$
+        \texttt{monitoring});
+  \item A \textbf{detecção fallback por OCR} recupera componentes que o
+        YOLO não detectou (falsos negativos), usando textos classificáveis
+        como âncoras;
+  \item O \textbf{LLM} atua como camada final de revisão, corrigindo erros
+        residuais de OCR que os dicionários estáticos não cobrem.
+\end{itemize}
+
+Essa arquitetura em camadas --- YOLO para localização, OCR para
+identificação semântica, LLM para refinamento --- representa uma abordagem
+robusta que tolera falhas parciais de qualquer componente individual.
+
+\subsection{Dados Reais + Sintéticos: Treinamento Híbrido}
+
+O modelo v3 foi treinado com um dataset misto de \textbf{1.000 imagens
+sintéticas} e \textbf{31 diagramas reais anotados}. Essa estratégia combina:
+\begin{itemize}
+  \item Dados sintéticos fornecem \textbf{cobertura de classes}: todas as
+        28~categorias possuem representação suficiente, incluindo classes
+        raras que não aparecem em nenhum dos 31 diagramas reais;
+  \item Dados reais fornecem \textbf{realismo visual}: layouts complexos,
+        contêineres aninhados, ícones sobrepostos, variações estilísticas
+        de ferramentas de diagramação (Lucidchart, Draw.io, Visio);
+  \item O \textbf{upgrade de arquitetura} (YOLOv8n $\rightarrow$ YOLOv8s)
+        forneceu capacidade suficiente para aprender padrões de ambos os
+        domínios simultaneamente.
+\end{itemize}
+
+Esta abordagem de treinamento híbrido é diretamente motivada pela pesquisa
+acadêmica recente sobre \textit{Domain Randomization}~\cite{tremblay2018} e
+geração de dados sintéticos para detecção de
+objetos~\cite{azizi2023, besnier2020}.
 
 % ====================================================================
 \section{Discussão e Lições Aprendidas}
@@ -1135,7 +1264,8 @@ Este trabalho narrou a jornada completa de construção de um sistema de
 arquitetura --- desde uma abordagem puramente heurística que se comportava
 como um \textbf{modelo overfittado} para imagens específicas, passando pela
 construção progressiva de um detector YOLOv8 (v1~$\to$~v2~$\to$~v3), até
-o estresse máximo do pipeline com otimizações avançadas na Fase~6.
+o estresse máximo do pipeline com otimizações avançadas na Fase~6 e a
+integração com LLM para revisão e análise executiva.
 
 \subsection{A Narrativa do Overfitting ao Aprendizado}
 
@@ -1158,9 +1288,29 @@ STRIDE e uma suíte de 146~testes automatizados. O resultado confirmou
 que o \textbf{teto algorítmico foi atingido}: melhorias adicionais
 dependem fundamentalmente de mais dados reais anotados.
 
+\subsection{O Trabalho em Conjunto de YOLO, OCR e LLM}
+
+Um dos aspectos mais relevantes da solução final é a integração
+harmônica de três tecnologias complementares. O YOLO fornece
+\textbf{localização visual} --- identifica onde estão os componentes
+no diagrama com alta precisão espacial. O OCR fornece
+\textbf{identificação semântica} --- lê os textos que nomeiam os
+componentes, permitindo desambiguação que a visão pura não alcançaria.
+O LLM fornece \textbf{compreensão contextual} --- corrige erros de
+OCR usando conhecimento de domínio sobre nomes de serviços de nuvem e
+gera análises executivas que sintetizam centenas de ameaças em
+recomendações acionáveis.
+
+Essa arquitetura tripartite é resiliente: se o LLM não estiver
+disponível, o pipeline degrada graciosamente usando dicionários de
+correção estáticos; se o YOLO falhar em detectar um componente, o OCR
+pode recuperá-lo via texto classificável; e se o OCR produzir um texto
+fragmentado, o agrupamento multi-linha e o LLM podem reconstituí-lo.
+
 \subsection{Resultados Consolidados}
 
-O sistema final apresenta:
+O sistema final, executado com o comando completo
+(\texttt{--use-llm --gpu --visualize}), apresenta:
 
 \begin{itemize}
   \item \textbf{mAP\textsubscript{50} = 0{,}947} no modelo v3, superando
@@ -1181,6 +1331,38 @@ O sistema final apresenta:
   \item \textbf{146~testes automatizados} garantindo estabilidade do
         pipeline.
 \end{itemize}
+
+\subsection{Pontos Fortes do Trabalho}
+
+Desta implementação, destacam-se quatro contribuições principais que
+diferenciam o trabalho:
+
+\begin{enumerate}
+  \item \textbf{Treinamento híbrido (dados reais + sintéticos)}: a combinação
+        de 1.000 imagens sintéticas geradas proceduralmente com 31 diagramas
+        reais anotados manualmente permitiu treinar um detector robusto sem
+        necessidade de milhares de anotações manuais. Os dados sintéticos
+        fornecem cobertura de classes; os dados reais fecham o
+        \textit{domain gap}. Essa estratégia é validada pela literatura
+        recente~\cite{tremblay2018, azizi2023};
+        
+  \item \textbf{Sinergia YOLO + OCR}: a arquitetura dual --- detecção visual
+        por YOLO complementada por extração textual via OCR --- resolve
+        ambiguidades que nenhuma das técnicas resolveria isoladamente. O YOLO
+        localiza componentes; o OCR identifica semanticamente; a reclassificação
+        combina ambas as informações;
+        
+  \item \textbf{LLM como revisor do OCR}: ao invés de substituir o OCR por
+        um modelo mais caro, o LLM atua como camada de revisão que compreende
+        o domínio de nomes de serviços de nuvem. Essa abordagem de dois
+        estágios (OCR rápido + LLM revisor) combina velocidade com precisão
+        semântica;
+        
+  \item \textbf{Resumo executivo gerado por LLM}: a análise executiva
+        contextualizada transforma dados técnicos estruturados em narrativas
+        interpretativas, agregando valor comunicacional ao relatório sem
+        alterar a análise técnica determinística subjacente.
+\end{enumerate}
 
 \subsection{Contribuição Acadêmica}
 

@@ -79,10 +79,6 @@ class LLMReviewer:
             self._available = False
         return self._available
 
-    # Alias for backwards compatibility
-    def check_connection(self) -> bool:
-        return self.is_available()
-
     # ── OCR spell-check ────────────────────────────────────────────
 
     def correct_ocr_text(self, text: str) -> str:

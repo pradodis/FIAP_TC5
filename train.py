@@ -72,9 +72,7 @@ class ModelTrainer:
 
         model = YOLO(self.cfg.base_model)
 
-        # Windows com CUDA: usar workers=0 para evitar spawn issues no multiprocessing
-        import platform
-        workers = 0
+        workers = 0  # multiprocessing: 0 evita spawn issues no Windows
 
         model.train(
             data=str(self.dataset_yaml),

@@ -97,7 +97,7 @@ class YOLOConfig:
 
     # Treinamento
     epochs: int = 100
-    batch_size: int = 32                       # RTX 5090: 32GB VRAM, balanço potência/estabilidade
+    batch_size: int = 32
     patience: int = 20
     project_dir: str = "models"
     run_name: str = "component_detector"

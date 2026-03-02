@@ -68,6 +68,14 @@ from config import (
 
 logger = get_logger(__name__)
 
+# Siglas/acrônimos que devem ser mantidos em maiúsculas nos relatórios
+_ACRONYMS: frozenset = frozenset({
+    "rds", "ec2", "ecs", "eks", "elb", "alb", "nlb",
+    "s3", "sqs", "sns", "ses", "vpc", "iam", "kms",
+    "waf", "cdn", "api", "http", "https", "sql",
+    "dax", "mfa", "ssl", "tls", "dns", "tcp", "udp",
+})
+
 # ---------------------------------------------------------------------------
 # Dataclass de saída
 # ---------------------------------------------------------------------------
@@ -615,50 +623,6 @@ class ArchitectureDetector:
             grouped.append((envelope, combined_text, group_conf))
 
         return grouped
-
-    @staticmethod
-    def _cross_scale_nms(
-        boxes: List[Tuple], iou_threshold: float = 0.45
-    ) -> List[Tuple]:
-        """NMS entre detecções de múltiplas escalas.
-
-        Mantém a detecção de maior confiança quando há overlap.
-        """
-        if not boxes:
-            return []
-
-        # Ordenar por confiança (maior primeiro)
-        sorted_boxes = sorted(boxes, key=lambda b: b[5], reverse=True)
-        kept = []
-
-        for box in sorted_boxes:
-            x1, y1, x2, y2 = box[:4]
-            area = (x2 - x1) * (y2 - y1)
-
-            is_dup = False
-            for kept_box in kept:
-                kx1, ky1, kx2, ky2 = kept_box[:4]
-
-                # Calcular IoU
-                ix1 = max(x1, kx1)
-                iy1 = max(y1, ky1)
-                ix2 = min(x2, kx2)
-                iy2 = min(y2, ky2)
-
-                if ix2 > ix1 and iy2 > iy1:
-                    inter = (ix2 - ix1) * (iy2 - iy1)
-                    k_area = (kx2 - kx1) * (ky2 - ky1)
-                    union = area + k_area - inter
-                    iou = inter / max(union, 1)
-
-                    if iou > iou_threshold:
-                        is_dup = True
-                        break
-
-            if not is_dup:
-                kept.append(box)
-
-        return kept
 
     # ═══════════════════════════════════════════════════════════════════
     # Pipeline 2 — Heurístico (fallback)
@@ -1215,14 +1179,8 @@ class ArchitectureDetector:
                     # 4. Title case inteligente (preservar siglas)
                     words = name.split()
                     cleaned = []
-                    _SIGLAS = {
-                        "rds", "ec2", "ecs", "eks", "elb", "alb", "nlb",
-                        "s3", "sqs", "sns", "ses", "vpc", "iam", "kms",
-                        "waf", "cdn", "api", "http", "https", "sql",
-                        "dax", "mfa", "ssl", "tls", "dns", "tcp", "udp",
-                    }
                     for w in words:
-                        if w.lower() in _SIGLAS:
+                        if w.lower() in _ACRONYMS:
                             cleaned.append(w.upper())
                         elif w.isupper() and len(w) <= 4:
                             cleaned.append(w)
