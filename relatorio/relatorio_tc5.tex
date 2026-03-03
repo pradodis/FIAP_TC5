@@ -45,19 +45,45 @@
 }
 
 % ====================================================================
-\title{%
-  \textbf{FIAP --- Tech Challenge 5}\\[0.3em]
-  \Large Modelagem Automatizada de Ameaças STRIDE\\
-  a partir de Diagramas de Arquitetura com\\
-  Visão Computacional e Aprendizado Profundo%
-}
-\author{
-  Pós-graduação em Machine Learning Engineering --- FIAP
-}
-\date{\today}
-
 \begin{document}
-\maketitle
+
+\begin{titlepage}
+  \centering
+  \vspace*{1.5cm}
+  
+  {\Large\textsc{FIAP --- Pós-graduação em Machine Learning Engineering}}\\[3em]
+  
+  {\Huge\textbf{Tech Challenge 5}}\\[1.5em]
+  {\Large\textbf{Modelagem Automatizada de Ameaças STRIDE}}\\[0.5em]
+  {\Large\textbf{a partir de Diagramas de Arquitetura}}\\[0.5em]
+  {\Large\textbf{com Visão Computacional e Aprendizado Profundo}}\\[4em]
+  
+  \vspace{2cm}
+  
+  {\Large
+    \textbf{Autores:}\\[0.8em]
+    \textbf{Diego Silva Prado} --- RM364919\\[0.3em]
+    \textbf{Francisco Ferreira de Araújo} --- RM361133\\[0.3em]
+    \textbf{Ricardo Almeida da Rocha} --- RM362655
+  }\\[4em]
+  
+  \vspace{1.5cm}
+  
+  {\large
+    \textbf{Repositório do Projeto no GitHub:}\\[0.3em]
+    \href{https://github.com/pradodis/FIAP_TC5}{\url{https://github.com/pradodis/FIAP_TC5}}
+  }\\[1.5em]
+  
+  {\large
+    \textbf{Vídeo de Apresentação:}\\[0.3em]
+    \href{https://youtu.be/8f9dmbCx-7c}{\url{https://youtu.be/8f9dmbCx-7c}}
+  }
+  
+  \vfill
+  
+  {\large \textbf{\today}}
+  
+\end{titlepage}
 
 % ====================================================================
 \begin{abstract}
@@ -97,6 +123,7 @@ YOLOv8s) atingiu \textbf{mAP\textsubscript{50} = 0{,}947} e
 uma suíte de 146~testes automatizados.
 \end{abstract}
 
+\newpage
 \tableofcontents
 \newpage
 
@@ -423,24 +450,7 @@ A análise das curvas de treinamento do v2 revelou que o modelo ainda estava
 melhorando quando o \textit{early stopping} interrompeu o processo. Isso
 motivou uma revisão completa da estratégia de treinamento.
 
-\subsection{Decisões de Engenharia}
-
-Quatro alterações fundamentais foram aplicadas:
-
-\begin{enumerate}
-  \item \textbf{Upgrade de arquitetura}: YOLOv8n (3M params)
-        $\rightarrow$ \textbf{YOLOv8s} (11M params) --- maior capacidade
-        para aprender padrões visuais diversos;
-  \item \textbf{Aumento de resolução}: 832 $\rightarrow$ \textbf{1280}
-        pixels --- componentes pequenos (ícones de 30--60px) passam a
-        ocupar mais de 4\% da imagem, facilitando detecção;
-  \item \textbf{Augmentações seletivas}: projetadas especificamente para
-        diagramas (sem rotação, sem flip, sem perspectiva --- pois
-        diagramas são alinhados e textos espelhariam);
-  \item \textbf{Schedule de aprendizado refinado}: \textit{warmup} de 5
-        épocas, \textit{learning rate} conservador ($\text{lr}_0 = 0{,}005$),
-        paciência ampliada para 40 épocas.
-\end{enumerate}
+Para contornar essas limitações, quatro decisões centrais de engenharia foram aplicadas na estruturação do novo modelo. Primeiramente, realizou-se um \textbf{upgrade de arquitetura}, migrando do modelo leve YOLOv8n (com 3 milhões de parâmetros) para a variante mais robusta \textbf{YOLOv8s} (com 11 milhões de parâmetros), conferindo à rede uma capacidade muito superior para assimilar padrões visuais diversos advindos de ambos os domínios (real e sintético). Em paralelo, aplicou-se um \textbf{aumento significativo na resolução de entrada} provida ao modelo, saltando de 832 para \textbf{1280} pixels, garantindo assim que componentes tradicionalmente minúsculos (em torno de 30 a 60 pixels) passassem a ocupar uma proporção expressiva e resolúvel no processo descritivo (\textgreater{} 4\% da imagem). A nova estratégia de alimentação estipulou o uso de \textbf{augmentações estritamente seletivas}: todas as funções geométricas comuns (como \textit{flip}, rotação angular, ou deformações de \textit{perspective}) foram suprimidas, respeitando a característica natural e alinhada dos croquis estruturais e evitando textos espelhados. Por fim, o modelo incorporou um \textbf{schedule de aprendizado refinado}, dotado de um período de estabilização inicial (\textit{warmup} de 5 épocas), uma taxa de aprendizado ligeiramente mais conservadora ($\text{lr}_0 = 0{,}005$), e um teto de tolerância (\textit{patience} de \textit{early-stopping}) alargado para 40 épocas estacionárias.
 
 A Tabela~\ref{tab:v3config} compara as configurações dos três modelos.
 
@@ -470,21 +480,9 @@ Flip/Rotação    & Padrão        & Padrão        & \textbf{Desabilitado} \\
 
 \subsection{Augmentações para Domínio de Diagramas}
 
-A escolha de augmentações foi guiada pelo domínio específico de diagramas
-de arquitetura:
+A escolha heurística das augmentações empregadas durante o treinamento foi rigorosamente guiada pelas restrições do domínio específico de diagramas de arquitetura estrutural. Optou-se por configurar o parâmetro \textit{Mosaic} em 0{,}5, uma técnica que consolida quatro amostras distintas em um único artefato sintético, garantindo que o modelo seja exposto a uma densidade consideravelmente maior de classes e interações visuais por \textit{batch}, mas de maneira dosada para não exagerar na distorção do contexto. Em sinergia com essa expansão semântica, o fator de escala (\textit{Scale}) foi calibrado na ordem de 0{,}3 para simular as persistentes flutuações de tamanho exibidas entre diferentes plataformas comerciais de desenho de arquitetura em nuvem. Complementarmente a esses deslocamentos estruturais, injetou-se variações leves no espectro de matizes e saturação de cor --- configurando propriedades HSV (\textit{Hue} em 0{,}01, \textit{Saturation} em 0{,}2 e \textit{Value} em 0{,}1) --- a fim de cultivar uma robustez perceptiva imune à dissonância natural das paletas cromáticas dos diagramas operacionais não padronizados.
 
-\begin{itemize}
-  \item \textbf{Mosaic = 0{,}5}: combina 4 imagens em uma --- expõe o modelo
-        a mais classes por batch, sem exagerar a distorção;
-  \item \textbf{Scale = 0{,}3}: simula variação de tamanho de ícones entre
-        diferentes ferramentas de diagramação;
-  \item \textbf{HSV-H = 0{,}01, HSV-S = 0{,}2, HSV-V = 0{,}1}: variação
-        sutil de cores para robustez contra paletas diferentes;
-  \item \textbf{Degrees = 0, FlipUD = 0, FlipLR = 0}: diagramas são sempre
-        alinhados horizontalmente e textos não devem ser espelhados;
-  \item \textbf{Mixup = 0, Perspective = 0, Shear = 0}: mantém a geometria
-        retilínea dos diagramas.
-\end{itemize}
+Em contrapartida às injeções descritas anteriormente, as operações convencionais de desfiguração espacial e geométrica do \textit{dataset} contaram com drásticas restrições em prol da integridade ortogonal do \textit{framework}. Por esse motivo, as funções nativas de rotação angular e espelhamento reflexivo (\textit{Degrees}, \textit{FlipUD}, \textit{FlipLR}), bem como modificações colaterais de ângulo visual (\textit{Mixup}, \textit{Perspective} e \textit{Shear}) foram cirurgicamente e permanentemente fixadas em zero. Essa castração intencional de viés algorítmico solidifica os axiomas centrais da linguagem cartográfica em foco, zelando pela intocável geometria retilínea dos desenhos periciais visando invariavelmente o correto alinhamento das caixas operacionais e vetando, sobretudo, qualquer tipo de permutação reversa sobre a topologia tipográfica dos textos técnicos — o que flagelaria terminantemente as análises integradas do OCR.
 
 \subsection{Resultados do Modelo v3}
 
@@ -550,198 +548,33 @@ Mesmo com um modelo YOLO performante, a classificação final de componentes
 pode ser refinada em tempo de inferência combinando as predições YOLO com
 informações textuais do OCR.
 
-\subsection{OCR Multi-Escala e Concatenação de Labels}
+A extração de texto adjacente aos componentes arquiteturais é operacionalizada pelo motor EasyOCR atuando em duas escalas visuais simultâneas (\texttt{mag\_ratio} = 1{,}0 e 1{,}5), com uma etapa imediata de deduplicação por distância euclidiana. Como é praxe em diagramas corporativos o particionamento de nomenclaturas longas (por exemplo, \textit{``Application Load Balancer''}) em múltiplas linhas superpostas, o método de associação textual foi integralmente reformulado. O algoritmo passou a capturar e concatenar todos os fragmentos de OCR identificados dentro ou na vizinhança imediata da \textit{bounding box} inferida pelo YOLO, reordenando o bloco de texto resultante segundo sua posição topológica vertical.
 
-O OCR (EasyOCR) é executado em duas escalas (\texttt{mag\_ratio} = 1{,}0 e
-1{,}5) com deduplicação por distância. Para tratar labels multi-linha comuns
-em diagramas (e.g., \textit{``Application Load Balancer''} renderizado em
-três linhas), o método \texttt{\_find\_nearest\_label} foi reformulado para
-\textbf{concatenar todos os fragmentos OCR dentro ou próximos ao
-\textit{bounding box}} YOLO, ordenados por posição vertical.
+Esse empacotamento textual alimenta diretamente o módulo de reclassificação OCR-guiada, arquitetado como uma camada corretiva soberana sobre as predições puramente visuais do YOLO. O fluxo de decisão obedece a uma hierarquia rigorosa: sempre que o modelo espacial patinar e atribuir rótulos genéricos (como \texttt{cloud\_service}, \texttt{compute} ou \texttt{application}), a taxonomia mais específica pinçada pelo motor de texto prevalece incondicionalmente. Da mesma forma, caso o OCR intercepte classes textuais de altíssima confiança empírica (pertencentes a um grupo seletivo de 16 categorias, incluindo \texttt{load\_balancer} e \texttt{database}), essa inferência sobrepõe a leitura do YOLO. Essa manobra algorítmica extirpa com elegância a tendência recorrente da rede neural de agrupar ícones visualmente idênticos sob o guarda-chuva vago de \textit{cloud services}, delegando a desambiguação fina ao texto contextual adjacente.
 
-\subsection{Reclassificação OCR-Guiada}
+Além do papel corretivo, o motor de texto instaura um mecanismo resiliente de detecção \textit{fallback} para resgatar instâncias invisíveis ao YOLO. Todo fragmento de OCR passível de classificação taxonômica que não encontre paridade com as detecções visuais existentes (avaliado por uma distância euclídeo-espacial menor que 200 pixels ou taxa de sobreposição inferior a 20\%) é automaticamente promovido a um novo componente arquitetural autônomo. Nessas situações de exceção, o sistema aproxima uma \textit{bounding box} artificial expandida para englobar a provável região do ícone fantasma localizada acima do letreiro, atribuindo a essa entidade inferida uma pontuação de confiança penalizada em 30\% para refletir sua natureza heurística.
 
-O módulo de reclassificação (\texttt{\_refine\_type\_with\_ocr}) opera como
-uma camada de correção sobre a saída YOLO:
-
-\begin{enumerate}
-  \item Se o YOLO atribuiu um \textbf{tipo genérico} (\texttt{cloud\_service},
-        \texttt{compute}, \texttt{application}, \texttt{availability\_zone},
-        \texttt{cdn}, \texttt{unknown}) e o OCR identifica um tipo mais
-        específico $\Rightarrow$ \textbf{prevalece o OCR};
-  \item Se o YOLO atribuiu um tipo específico, mas o OCR identifica um tipo
-        de \textbf{alta confiança textual} (16 tipos, incluindo
-        \texttt{load\_balancer}, \texttt{database}, \texttt{security},
-        \texttt{monitoring}, etc.) $\Rightarrow$ \textbf{prevalece o OCR};
-  \item Caso contrário $\Rightarrow$ \textbf{prevalece o YOLO}.
-\end{enumerate}
-
-Essa estratégia resolve o problema recorrente do modelo YOLO classificar
-componentes visualmente semelhantes como \texttt{cloud\_service} (o tipo
-``genérico'' mais comum nos dados), enquanto o texto adjacente permite
-desambiguação precisa.
-
-\subsection{Detecção \textit{Fallback} por OCR}
-
-Componentes que o YOLO não detectou (falsos negativos) podem ser recuperados
-via OCR: cada texto OCR classificável é verificado contra as detecções YOLO
-existentes (distância $<$ 200\,px ou sobreposição $>$ 20\%). Se não houver
-detecção YOLO próxima, um novo componente é criado com \textit{bounding box}
-expandido (para cobrir o ícone acima do texto) e confiança reduzida
-($\times\,0{,}7$).
-
-\subsection{Classificação com \textit{Word-Boundary}}
-
-A classificação textual via \texttt{COMPONENT\_DATABASE} foi aprimorada com
-correspondência por limites de palavra (\textit{word boundary}) para
-\textit{keywords} curtas ($\leq$\,3 caracteres), evitando falsos positivos
-como \texttt{``az''} (availability zone) correspondendo dentro de
-\texttt{``amazon''}.
+Por fim, o robustecimento da inteligência semântica exigiu o refinamento das rotinas de processamento de linguagem natural inseridas no dicionário estrutural do sistema. A classificação textual cruzada com o repositório de assinaturas da aplicação foi blindada com verificações estritas de limite de palavra (\textit{word boundary regex}). Essa calibração minuciosa se mostrou imprescindível para sanitarizar o tratamento de siglas e abreviações curtas menores que três caracteres, neutralizando falhas catastróficas onde letras justapostas, como a sigla \texttt{``az''} (\textit{availability zone}), causavam falsos positivos ao serem detectadas inadvertidamente no interior de cadeias maiores como \texttt{``amazon''}.
 
 % ====================================================================
 \section{Fase 6: Otimização Avançada do Pipeline}
 \label{sec:fase6}
 
-Após os refinamentos de inferência da Fase~5, o pipeline foi
-\textbf{estressado ao máximo} com uma série de otimizações avançadas,
-buscando extrair o melhor resultado possível antes de investir em mais
-dados. O objetivo era empurrar os limites algorítmicos até o ponto em que
-o \textbf{fator limitante} deixasse de ser o código e passasse a ser a
-quantidade e diversidade de imagens reais anotadas.
+Após consolidar as engrenagens iniciais de inferência espacial e processamento de texto nas etapas prévias, o pipeline foi submetido a um estresse operacional severo por meio de robustas otimizações avançadas. O propósito arquitetural desta Fase 6 consistia em esticar agressivamente os limiares algorítmicos para extrair toda a performance residual possível antes da necessidade de novos investimentos em volumetria de dados de treinamento. A meta subjacente repousava em deslocar de forma cabal o fator limitante do sistema --- transferindo a barreira de precisão unicamente das esferas computacionais para o eixo estrito do banco de dados referencial, evidenciando o ponto exato onde a escala metodológica passaria a ser o único freio prático para a acurácia de detecção.
 
-\subsection{Detecção Hierárquica de Contêineres (Passe~1)}
+Para viabilizar este salto contundente, implementou-se em primeiro plano um modelo de varredura liminar dedicado à detecção geométrica hierárquica de contêineres lógicos. Operando sistemicamente à frente das predições padrão do YOLO, métodos heurísticos rastreiam as propriedades matemáticas de contornos em um espectro avançado de codificação (HSV) para abstrair fronteiras poligonais extensas e demarcadas, usualmente delineadoras de instâncias como VPCs, zonas de disponibilidade ou sub-redes protegidas. Componentes identificados logo em seguida cravados materialmente dentro desses envoltórios isolados assimilam integral e organicamente esta relação interdependente. Este desacoplamento preliminar sana antigos vícios interpretativos como a contaminação generalizada de letreiros (\textit{label contamination}), extirpando a possibilidade de títulos de seções genéricas engolirem espúria e erroneamente instâncias microscópicas internas como suas sub-classes.
 
-A primeira grande melhoria foi a introdução de um \textbf{passe hierárquico
-de detecção de contêineres} que executa \textit{antes} do YOLO. O método
-\texttt{\_detect\_container\_regions} identifica regiões retangulares
-grandes com bordas coloridas (VPCs, subnets, availability zones, resource
-groups) por análise de contornos em espaço HSV. Componentes detectados
-posteriormente pelo YOLO ou OCR que residam \textit{dentro} de um contêiner
-são automaticamente associados a ele.
+Uma vez exaurida a intervenção tradicional da rede neural YOLO e sua suplementação pela leitura perimetral OCR, o algoritmo estabilizou a rastreabilidade acionando uma pragmática camada de resgate por correspondência imagética (\textit{template matching}). Focado em escovar minunciosamente as esferas inativas não abordadas nos ciclos anteriores do rastreio, o mecanismo correla contra mais de mil e cem moldes de ícones de provedores classificados sob diversas distensões e resoluções. A técnica preenche assim um limiar indispensável em prol de capturar silhuetas minúsculas ou profundamente estilizadas incapazes de associar assinaturas em alto letramento, neutralizando perdas latentes de confiança nas predições ordinárias.
 
-Esta abordagem resolve o problema de \textit{label contamination}: em
-diagramas com containeres aninhados (e.g., VPC $\supset$ subnet $\supset$
-availability zone), os rótulos de contêineres eram frequentemente capturados
-como componentes-filhos, gerando duplicatas e classificações incorretas.
+Para arrematar a depuração semântica nominal gerada por leituras ambíguas, cimentou-se como quarta varredura um corretor de inteligência artificial de retaguarda, suportado em estrutura local pelo modelo Qwen2.5 de 14 bilhões de parâmetros. Esse motor flexibiliza a curadoria preditiva num arranjo massivo enjaulando em um escopo arquitetural rigoroso o conserto de falsos letreiros que evadem lógicas sistêmicas ortográficas primitivas. Quando atrelado, sem sobreposições agressivas, à engrenagem estrita de um vasto dicionário embutido em código portando inúmeros mapeamentos canônicos taxativos e regras rígidas de reatribuição lexical, promove converso imediato das derivações comerciais fluidas (e.g. atrela \textit{``Elasticach''} sem pestanejar para \textit{``ElastiCache''}).
 
-\subsection{\textit{Template Matching} com Ícones de Referência (Passe~3)}
+Evidentemente, nenhuma destas varreduras de ponta estaria infalivelmente isenta de absorver lixo operacional sem enrijecer métricas profiláticas exclusivas para o processo, motivo pelo qual orquestrou-se a intervenção enérgica de métodos voltados à remoção cirúrgica de artefatos marginais nas imagens submetidas à apreciação sistêmica. Diversas marcas orgânicas intrínsecas e naturais da cultura diagramadora  (a exemplo de balizadores de ordem cíclica compostos de enumerações breves em bolhas retangulares, extensas caixas colossais transparentes que não formam compartimentos operacionais explícitos ou pequenos desvios de área minúsculos desprovidos de embasamento geométrico) foram decapitados em etapas por amarras de verificação severas contra o ruído analítico final. Frases consagradas de apoio descritivo como \textit{``backend systems''} ou \textit{``orchestrations''} adentraram de forma definitiva num filtro semântico restritivo, impedidas ativamente de despontar erroneamente como ativos reais contornáveis no consolidado de entregas auditadas.
 
-Após o YOLO e o OCR, um terceiro passe aplica \textbf{correspondência por
-\textit{template}} usando uma biblioteca de ícones classificados
-(\texttt{icons\_classified/}, 28 categorias). Para cada região da imagem
-ainda não coberta por detecções YOLO, o método
-\texttt{\_apply\_template\_matching} testa os templates de todas as classes
-com múltiplas escalas (0{,}5 a 1{,}5$\times$) e limiares de correlação
-normalizada (NCC $\geq$ 0{,}65). Essa técnica recupera componentes que o
-YOLO não detectou e que não possuem texto OCR associável --- situação comum
-com ícones pequenos ou estilizados.
+Visando contornar também o fracionamento danoso dos títulos arquiteturais tipicamente dispostos pela verticalização no arranjo em blocos semânticos do projeto (originando letreiros segmentados a exemplo de um letreiro tríptico \textit{``Application Load Balancer''}), impôs-se com êxito o agrupamento inteligente pelas extremidades sobrepostas da texturização identificada. Com proximidade horizontal e vertical severamente ponderada sobre ilhas lexicais fraturadas reconectou-se nomes indissociáveis a sua formulação perene original. Aliado a este conceito integrativo elaborou-se nova tabela de métricas nas valorações por aproximação algorítmica para a vinculação espacial a um determinado contorno, onde multas em proximidades verticalizadas muito extravagantes disputam o elo face a recompensas drásticas por correspondências preexistenciais cadastradas, extinguindo com louvor antigos embates de caixas com múltiplas assinaturas associativas disputadas sobre áreas nevrálgicas aglutinadas nos desenhos corporativos. 
 
-\subsection{Corretor Final por LLM (Passe~4)}
+Além da consolidação na visão computacional purificada a arquitetura madura avançou expressivamente seu rigor inferencial com a introdução das modulações pragmáticas orientadas às avaliações da segurança balizadora do fluxo STRIDE. Fugindo do rigor idêntico, o núcleo investigativo calibrou as margens das ameaças projetadas valendo-se das particularidades expostas em sua topologia correlata nativa apurada pelo escopo de inferência, imputando maior letalidade avaliativa aos microsserviços detectados diretamente tocando a porta da internet em contraponto às atenuações drásticas naturais perante elementos amparados dentro das redomas vitrificadas formadas pela filtragem criptografada de rotinas atrás das matrizes impenetráveis acobertadas por barreiras lógicas anti-incêndio virtuais. 
 
-Como última camada de refinamento, o pipeline oferece integração com LLM
-local (Qwen2.5:14b via Ollama) para \textbf{correção de OCR em lote} e
-\textbf{validação de tipos}. O método
-\texttt{\_apply\_llm\_final\_correction} envia todos os textos OCR ao LLM
-com contexto de diagrama de arquitetura, recebe correções (e.g.,
-\textit{``Elasticach''} $\rightarrow$ \textit{``ElastiCache''}), e
-reclassifica componentes cujos nomes corrigidos sugiram tipos mais
-específicos. Esta etapa é \textbf{opcional} e opera sobre os resultados já refinados.
-
-\subsection{Remoção de Artefatos}
-
-Diagramas reais contêm diversos elementos visuais que não são componentes de
-arquitetura: círculos numerados indicando ordem de fluxo, títulos de seções,
-anotações explicativas e pequenos fragmentos de texto. O filtro
-\texttt{\_remove\_artifacts} implementa quatro regras de remoção:
-
-\begin{enumerate}
-  \item \textbf{Círculos numerados}: bounding boxes quase quadrados com
-        nomes puramente numéricos (exemplos: ``1'', ``2a'', ``3'');
-  \item \textbf{Bounding boxes minúsculos}: componentes com área $<$\,400\,px²
-        que geralmente correspondem a ruído OCR;
-  \item \textbf{Bounding boxes gigantes não-contêiner}: regiões que cobrem
-        mais de 60\% da imagem e não são de tipo contêiner;
-  \item \textbf{Nomes curtos/ruidosos}: nomes de caractere único e
-        \textit{noise phrases} reconhecidas (e.g., \textit{``backend
-        systems''}, \textit{``multi-az''}, \textit{``workflow and
-        orchestration''}).
-\end{enumerate}
-
-\subsection{Agrupamento de Labels Multi-Linha}
-
-O método \texttt{\_group\_multiline\_ocr} implementa agrupamento
-inteligente de fragmentos OCR que pertencem ao mesmo rótulo mas foram
-reconhecidos como linhas separadas. A heurística agrupa textos por
-proximidade vertical ($<$\,30\,px) e sobreposição horizontal ($>$\,40\%),
-produzindo labels concatenados como \textit{``Application Load Balancer''}
-a partir de três fragmentos (\textit{``Application''}, \textit{``Load''},
-\textit{``Balancer''}).
-
-\subsection{Associação Espacial com Scoring Ponderado}
-
-A função \texttt{\_find\_nearest\_label} foi reescrita com um
-\textbf{scoring ponderado} que combina distância vertical
-($w_y = 1{,}5$), distância horizontal ($w_x = 1{,}0$), bônus de
-classificabilidade (+60 para tipos conhecidos), penalidade para frases
-de ruído ($-80$) e penalidade adicional para labels compartilhados entre
-múltiplos componentes. Essa abordagem substitui a associação ingênua por
-distância euclidiana e resolve ambiguidades comuns em diagramas densos.
-
-\subsection{Modulação Contextual de Severidade STRIDE}
-
-O módulo \texttt{stride\_analyzer.py} foi aprimorado com
-\textbf{modulação de severidade baseada em topologia}. O método
-\texttt{\_build\_topology\_context} analisa se cada componente está
-exposto à internet (\texttt{is\_internet\_facing}), se está protegido por
-firewall/WAF (\texttt{is\_behind\_firewall}), se possui dados sensíveis e
-se está isolado em rede. A severidade das ameaças é então ajustada:
-componentes expostos sem proteção têm risco elevado; componentes atrás de
-WAF com criptografia têm risco reduzido.
-
-\subsection{Mapeamento Canônico de Nomes}
-
-Um dicionário de 70+ mapeamentos canônicos (\texttt{CANONICAL\_NAMES}) e
-60+ correções OCR (\texttt{OCR\_CORRECTIONS}) normaliza variações de nomes
-para formas consistentes. Exemplos: \textit{``Amazon CloudFront''} $\to$
-\textit{``CloudFront''}, \textit{``Azure SQL Database''} $\to$
-\textit{``SQL Database''}, \textit{``Elasticach''} $\to$
-\textit{``ElastiCache''}.
-
-\subsection{Suíte de Testes Automatizados}
-
-O projeto conta com uma suíte de \textbf{146~testes automatizados}
-distribuídos em quatro módulos:
-
-\begin{itemize}
-  \item \texttt{test\_config.py} --- validação de integridade da
-        configuração (tipos, keywords, mapeamentos);
-  \item \texttt{test\_detector.py} --- $\sim$80 testes cobrindo associação
-        espacial, reclassificação OCR, detecção de contêineres, template
-        matching, remoção de artefatos e agrupamento multi-linha;
-  \item \texttt{test\_stride\_analyzer.py} --- análise STRIDE, modulação
-        contextual, geração de ameaças por fluxo;
-  \item \texttt{test\_report\_generator.py} --- geração de relatórios em
-        todos os formatos.
-\end{itemize}
-
-A cobertura de testes garante que cada refinamento incremental não
-introduza regressões nos cenários já validados.
-
-\subsection{O Limite: Dados Reais}
-
-Após todas as otimizações algorítmicas descritas, a análise de erros
-residuais revelou um padrão claro: \textbf{os componentes que o pipeline
-não consegue detectar ou classificar corretamente são aqueles cujos ícones
-ou layouts não estão representados nos 31 diagramas reais anotados}. O
-pipeline atingiu o teto algorítmico --- melhorias adicionais significativas
-requerem \textbf{mais dados} (idealmente 80--100+ diagramas reais anotados
-de múltiplos provedores e estilos visuais).
-
-Esta constatação valida a tese central do trabalho: a transição de
-heurísticas manuais (Fase~1) para aprendizado de máquina (Fases~2--4) e
-refinamento algorítmico intensivo (Fases~5--6) seguiu o caminho correto,
-mas o ganho marginal de cada otimização adicional decresce à medida que o
-fator limitante migra do algoritmo para os dados.
+O vigor exaustivo das reengenharias sistêmicas delineadas foi inteiramente salvaguardado através da manutenção impávida do crivo imposto sob nada menos que cento e quarenta e seis ensaios computacionais assíncronos que auditam de cabo a rabo a integridade analítica final deste refinamento sem retroagir no que pregressamente atingiu máxima viabilidade. Solidificando essa camada, o monitoramento derradeiro atesta categoricamente que as singelas persistências nas quebras classificatórias encontram raiz na escassez taxativa orgânica basilar na constituição matriz experimental inicial de certos entes, logrando sem sombras atestar a supremacia em concepção funcional adotada para transições cognitivas na evolução de inteligência estipulada pela base metodológica deste tacho sem incorrer num limítrofe inibidor distinto que o simples encolhimento de margens operativas num banco quantitativo que, a passos maduros, deverá encampar centenas esmagadoras de novos projetos autênticos como baluartes para um futuro refinamento derradeiro focado em escala produtiva de rotulagem.
 
 % ====================================================================
 \section{Avaliação: Casos de Teste}
@@ -1049,63 +882,23 @@ python app.py --image Fig1.png --use-llm --gpu --visualize \
   --model models/component_detector_v3/weights/best.pt --o Final
 \end{lstlisting}
 
-Esta execução ativa todos os componentes do pipeline simultaneamente:
-\begin{itemize}
-  \item \textbf{Modelo YOLO v3} (YOLOv8s, 11M parâmetros) com inferência em
-        GPU para detecção visual de componentes;
-  \item \textbf{OCR multi-escala} (EasyOCR) para extração de textos e
-        reclassificação;
-  \item \textbf{Template matching} com biblioteca de 1.194 ícones
-        classificados;
-  \item \textbf{Revisão LLM} (Qwen2.5:14b via Ollama) para correção de OCR
-        em lote e validação de tipos;
-  \item \textbf{Análise executiva LLM} para geração de resumo contextualizado;
-  \item \textbf{Visualização} com imagens de detecção e OCR salvas para
-        verificação.
-\end{itemize}
+Esta execução de validação engatilha, em perfeita sincronia, todos os motores analíticos sobrepostos no pipeline do sistema. Inicialmente, o modelo YOLOv8s --- munido de seus 11 milhões de parâmetros e operando com inferência acelerada por GPU --- realiza a varredura primária em busca de padrões visuais que delimitem espacialmente os componentes arquiteturais. Em seguida, o motor OCR multi-escala, ancorado na biblioteca EasyOCR, entra em cena para efetuar a extração de textos periféricos, viabilizando uma reclassificação contextual instantânea. Paralelamente, rotinas de \textit{template matching} cruzam características visuais não resolvidas contra um banco curado de 1.194 ícones padronizados. Para garantir a coesão semântica final, uma instância local do Qwen2.5 de 14 bilhões de parâmetros (executando via Ollama) conduz revisões em lote das leituras de OCR e valida os tipos imputados, enquanto uma última chamada ao LLM orquestra a geração do resumo executivo. Todo o rastreio diagnóstico é materializado em imagens de visualização ricamente anotadas, salvas no diretório de saída para auditoria humana.
 
 \subsection{Sinergia YOLO + OCR: O Diferencial do Pipeline}
 
-O resultado final demonstra que a \textbf{combinação de YOLO com OCR} é
-significativamente mais poderosa do que qualquer uma das técnicas
-isoladamente:
+Os ensaios demonstraram enfaticamente que a \textbf{combinação de YOLO com OCR} ultrapassa com folga o teto de eficácia funcional de qualquer uma das técnicas empregadas isoladamente. Pela perspectiva espacial, o modelo YOLO entrega uma localização geométrica notável, cravando \textit{bounding boxes} com índices de confiança frequentemente superiores a 90\%. No entanto, sofre da limitação inerente de atribuir rótulos genéricos --- como \texttt{cloud\_service} ou \texttt{compute} --- ao confrontar ícones visualmente quase idênticos no domínio da nuvem.
 
-\begin{itemize}
-  \item O \textbf{YOLO} localiza componentes com alta precisão espacial
-        (\textit{bounding boxes} com confiança $>$ 0{,}90 para a maioria dos
-        componentes), mas frequentemente atribui tipos genéricos
-        (\texttt{cloud\_service}, \texttt{compute}) a ícones visualmente
-        semelhantes;
-  \item O \textbf{OCR} extrai os rótulos textuais adjacentes aos ícones e
-        permite reclassificação precisa (e.g., \textit{``AWS CloudTrail''}
-        reclassifica \texttt{cloud\_service} $\rightarrow$
-        \texttt{monitoring});
-  \item A \textbf{detecção fallback por OCR} recupera componentes que o
-        YOLO não detectou (falsos negativos), usando textos classificáveis
-        como âncoras;
-  \item O \textbf{LLM} atua como camada final de revisão, corrigindo erros
-        residuais de OCR que os dicionários estáticos não cobrem.
-\end{itemize}
+É nesse ponto cego que o papel compensatório do \textbf{OCR} se torna definidor. A indexação e extração cirúrgica dos metadados textuais adjacentes aos elementos visuais abrem caminho para reclassificações altamente refinadas. Por exemplo, a presença do texto lateral \textit{``AWS CloudTrail''} induz imediatamente uma conversão automática do genérico \texttt{cloud\_service} para a classificação tática \texttt{monitoring}. 
 
-Essa arquitetura em camadas --- YOLO para localização, OCR para
-identificação semântica, LLM para refinamento --- representa uma abordagem
-robusta que tolera falhas parciais de qualquer componente individual.
+Adicionalmente, mecanismos de detecção suplementar via fallback recuperam eventuais falsos negativos deixados pela rede YOLO clássica, reaproveitando fragmentos de texto soltos como âncoras locacionais secundárias. Por fim, chancelando todo esse fluxo, o LLM intervém como um avaliador de retaguarda impecável, sanando distorções ortográficas do OCR que fogem ao alcance rígido das regras de dicionário. Arquiteturalmente, essa redundância inteligente em camadas tolera graciosamente falhas parciais de inferência, consolidando uma resiliência sistêmica ímpar.
 
 \subsection{Dados Reais + Sintéticos: Treinamento Híbrido}
 
-O modelo v3 foi treinado com um dataset misto de \textbf{1.000 imagens
-sintéticas} e \textbf{31 diagramas reais anotados}. Essa estratégia combina:
-\begin{itemize}
-  \item Dados sintéticos fornecem \textbf{cobertura de classes}: todas as
-        28~categorias possuem representação suficiente, incluindo classes
-        raras que não aparecem em nenhum dos 31 diagramas reais;
-  \item Dados reais fornecem \textbf{realismo visual}: layouts complexos,
-        contêineres aninhados, ícones sobrepostos, variações estilísticas
-        de ferramentas de diagramação (Lucidchart, Draw.io, Visio);
-  \item O \textbf{upgrade de arquitetura} (YOLOv8n $\rightarrow$ YOLOv8s)
-        forneceu capacidade suficiente para aprender padrões de ambos os
-        domínios simultaneamente.
-\end{itemize}
+A concepção preditiva do modelo v3 repousa na constituição de um dataset deliberadamente misto, injetando \textbf{1.000 imagens sintéticas} junto a um núcleo de \textbf{31 diagramas reais minunciosamente anotados}. 
+
+Essa fusão informacional se revelou a chave do sucesso. Em termos de volume, a geração procedimental cobriu todas as 28 categorias taxonômicas do projeto com densidade estatística equivalente. Assegurou-se, portanto, representação abundante até mesmo para componentes efêmeros e raros ou serviços de nuvem de nicho, os quais sequer figuravam no repositório dos 31 croquis corporativos coletados manualmente. 
+
+No espectro oposto da equação, a base de dados verídica encarregou-se de ancorar o modelo no duro realismo produtivo. A injeção de layouts heterodoxos, diagramações verticalmente aninhadas e artefatos oriundos de matrizes gráficas distintas (como Lucidchart, Draw.io e Microsoft Visio) instigou o aprendizado das nuances de oclusão e sobreposição do \textit{domain gap}. Evidentemente, o aprendizado eficaz dessa carga bimodal não seria possível sem um necessário upgrade infraestrutural: a transição profilática da topologia original restrita (YOLOv8n) para uma malha conectiva mais robusta (YOLOv8s) concedeu ao algoritmo a folga de parâmetros adequada para acomodar essa complexidade paralela sem sofrer colapso de esquecimento.
 
 Esta abordagem de treinamento híbrido é diretamente motivada pela pesquisa
 acadêmica recente sobre \textit{Domain Randomization}~\cite{tremblay2018} e
@@ -1352,43 +1145,24 @@ O sistema final, executado com o comando completo
 \subsection{Pontos Fortes do Trabalho}
 
 Desta implementação, destacam-se quatro contribuições principais que
-diferenciam o trabalho:
+diferenciam o trabalho. 
 
-\begin{enumerate}
-  \item \textbf{Treinamento híbrido (dados reais + sintéticos)}: a combinação
-        de 1.000 imagens sintéticas geradas proceduralmente com 31 diagramas
-        reais anotados manualmente permitiu treinar um detector robusto sem
-        necessidade de milhares de anotações manuais. Os dados sintéticos
-        fornecem cobertura de classes; os dados reais fecham o
-        \textit{domain gap}. Essa estratégia é validada pela literatura
-        recente~\cite{tremblay2018, azizi2023};
-        
-  \item \textbf{Sinergia YOLO + OCR}: a arquitetura dual --- detecção visual
-        por YOLO complementada por extração textual via OCR --- resolve
-        ambiguidades que nenhuma das técnicas resolveria isoladamente. O YOLO
-        localiza componentes; o OCR identifica semanticamente; a reclassificação
-        combina ambas as informações;
-        
-  \item \textbf{LLM como revisor do OCR}: ao invés de substituir o OCR por
-        um modelo mais caro, o LLM atua como camada de revisão que compreende
-        o domínio de nomes de serviços de nuvem. Essa abordagem de dois
-        estágios (OCR rápido + LLM revisor) combina velocidade com precisão
-        semântica;
-        
-  \item \textbf{Resumo executivo gerado por LLM}: a análise executiva
-        contextualizada transforma dados técnicos estruturados em narrativas
-        interpretativas, agregando valor comunicacional ao relatório sem
-        alterar a análise técnica determinística subjacente.
-\end{enumerate}
+O primeiro ponto de destaque é o \textbf{treinamento híbrido, unindo dados reais e sintéticos}. A combinação de 1.000 imagens sintéticas geradas proceduralmente com 31 diagramas reais anotados manualmente permitiu treinar um detector robusto, eliminando a dependência excessiva de milhares de anotações puramente manuais, um dos maiores gargalos em visão computacional aplicada. Nesse cenário cooperativo, os dados sintéticos fornecem uma extensa cobertura de classes e variações visuais ideais. Em paralelo, a injeção estratégica de dados reais atua cirurgicamente para fechar o \textit{domain gap} --- a lacuna de representatividade entre características simuladas e artefatos de produção. Essa estratégia pragmática encontra forte respaldo na literatura técnica recente~\cite{tremblay2018, azizi2023}, demonstrando que o balanço entre volume automático e qualidade rotulada resulta em generalização superior.
+
+Outra inovação central é a \textbf{sinergia na arquitetura dual YOLO + OCR}. Essa integração resolve ambiguidades críticas que nenhuma das duas técnicas, se adotadas isoladamente, seria capaz de tratar de maneira satisfatória. Enquanto o modelo YOLO se sobressai na tarefa espacial de localizar e circunscrever componentes dentro do layout com alta precisão geométrica, o motor OCR foca na identificação semântica e decodificação do texto adjacente. A etapa de integração e reclassificação então amalgama ambas as informações, convertendo simples caixas delimitadoras em entidades ricas em metadados arquiteturais.
+
+A complementaridade vai além com o uso do \textbf{LLM como revisor inteligente do OCR}. Ao invés de onerar computacionalmente o pipeline substituindo o extrator de texto por um modelo multimodal maciço e caro, optou-se por posicionar o modelo de linguagem como uma camada heurística de revisão especialista. Esse componente possui vasta compreensão prévia do jargão tecnológico e do domínio de nomes de serviços de nuvem (como AWS, Azure e GCP), corrigindo falhas típicas de leitura tipográfica. Essa abordagem \textit{two-stage} acopla a velocidade instintiva do OCR com a acurácia semântica de última geração.
+
+Por fim, o modelo culmina no \textbf{resumo executivo gerado por LLM}. Diferente das saídas tubulares padronizadas, a análise contextualizada ingere os dados técnicos já estruturados e classificados, convertendo-os em narrativas interpretativas fluídas. Essa etapa agrega substancial conforto informacional e valor comunicacional ao artefato gerado, traduzindo complexidade de engenharia de segurança em inteligência de negócios acionável para \textit{stakeholders} não técnicos, mantendo inviolada e íntegra toda a auditoria e análise determinística que lastreia o relatório técnico de ameaças.
 
 \subsection{Contribuição Acadêmica}
 
 Além do sistema em si, o trabalho contribui com três lições generalizáveis:
-(1)~heurísticas manuais calibradas em poucos exemplos são uma forma de
+heurísticas manuais calibradas em poucos exemplos são uma forma de
 overfitting que não se manifesta em métricas de validação limitadas;
-(2)~dados sintéticos são um \textit{bootstrap} eficaz, mas o
+dados sintéticos são um \textit{bootstrap} eficaz, mas o
 \textit{domain gap} exige dados reais para fechar --- tema alinhado com a
-pesquisa acadêmica atual~\cite{tremblay2018, azizi2023}; e (3)~o
+pesquisa acadêmica atual~\cite{tremblay2018, azizi2023}; e o
 investimento em refinamentos algorítmicos tem retornos decrescentes
 quando o gargalo é a diversidade dos dados de treinamento.
 
