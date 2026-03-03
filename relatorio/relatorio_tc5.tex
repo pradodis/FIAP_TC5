@@ -776,7 +776,7 @@ outros serviços gerenciados.
   \begin{subfigure}[t]{0.48\textwidth}
     \centering
     \includegraphics[width=\textwidth]{assets/Fig1_v3_detections.png}
-    \caption{Detecção v3 + OCR: 17~comp., 0~\texttt{unknown}, 12~tipos.}
+    \caption{Detecção v3 + OCR + LLM: 25~comp., 0~\texttt{unknown}, 16~tipos.}
     \label{fig:case1_v3}
   \end{subfigure}
   \caption{Evolução da detecção no Caso~1: de heurístico (esquerda) para
@@ -786,45 +786,52 @@ outros serviços gerenciados.
 
 \begin{table}[H]
 \centering
-\caption{Componentes detectados no Caso~1 pelo modelo v3.}
+\caption{Componentes detectados no Caso~1 pelo pipeline final (v3 + OCR + LLM). Total: 25~componentes, 16~tipos.}
 \label{tab:case1_components}
 \small
-\begin{tabular}{rlll}
+\begin{tabular}{rllc}
 \toprule
-\textbf{\#} & \textbf{Tipo} & \textbf{Nome (OCR)} & \textbf{Conf.} \\
+\textbf{\#} & \textbf{Tipo} & \textbf{Nome (OCR / LLM)} & \textbf{Inst.} \\
 \midrule
-1  & cdn            & Amazon CloudFront           & 0{,}99 \\
-2  & compute        & SEI / SIP                   & 0{,}98 \\
-3  & database       & Amazon RDS Primary          & 0{,}98 \\
-4  & monitoring     & AWS CloudTrail              & 0{,}98 \\
-5  & auto\_scaling  & Auto Scaling Solr           & 0{,}98 \\
-6  & compute        & SEI / SIP                   & 0{,}98 \\
-7  & cache          & Amazon ElastiCache          & 0{,}97 \\
-8  & auto\_scaling  & Auto Scaling API Server     & 0{,}97 \\
-9  & load\_balancer & Application Load Balancer   & 0{,}97 \\
-10 & database       & Amazon RDS Secondary        & 0{,}97 \\
-11 & cloud\_service & Amazon Simple               & 0{,}97 \\
-12 & user           & Usuários SEI                & 0{,}97 \\
-13 & load\_balancer & Application Load Balancer   & 0{,}97 \\
-14 & load\_balancer & Application Load Balancer   & 0{,}97 \\
-15 & waf            & AWS WAF                     & 0{,}70 \\
-16 & web\_service   & Service                     & 0{,}70 \\
-17 & backup         & AWS Backup                  & 0{,}66 \\
+1  & auto\_scaling    & Auto Scaling Group                & 3 \\
+2  & backup           & AWS Backup                        & 1 \\
+3  & cache            & Amazon ElastiCache                & 1 \\
+4  & cdn              & Amazon CloudFront                 & 1 \\
+5  & cdn              & CDN                               & 2 \\
+6  & compute          & SEI / SIP                         & 3 \\
+7  & container        & Kubernetes                        & 2 \\
+8  & database         & Amazon RDS                        & 2 \\
+9  & email            & Amazon SES                        & 1 \\
+10 & load\_balancer   & Application Load Balancer         & 3 \\
+11 & monitoring       & AWS CloudTrail                    & 1 \\
+12 & monitoring       & Amazon CloudWatch                 & 1 \\
+13 & security         & AWS KMS                           & 1 \\
+14 & security         & AWS Shield                        & 1 \\
+15 & storage          & Amazon EFS                        & 1 \\
+16 & subnet           & Application Private Subnet        & 1 \\
+17 & user             & Usuários SEI                      & 1 \\
+18 & vpc              & VPC                               & 1 \\
+19 & waf              & AWS WAF                           & 1 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \paragraph{Discussão.}
-O modelo v3 detectou \textbf{17 componentes} com \textbf{12 tipos distintos}
-e \textbf{nenhum \texttt{unknown}}, contra 16 componentes com 6
-\texttt{unknown} na versão heurística. Destaca-se a correta identificação de
-três instâncias de \texttt{load\_balancer} (via concatenação OCR do label
-multi-linha ``Application Load Balancer''), a reclassificação de
-\texttt{cloud\_service} $\rightarrow$ \texttt{monitoring} para o
-\textit{AWS CloudTrail}, e a detecção de \texttt{waf} e \texttt{backup}
-(ausentes na heurística). O único item parcialmente impreciso é o componente
-\#11 (``Amazon Simple''), cujo texto OCR incompleto impediu a classificação
-como \texttt{email} (SES) ou \texttt{storage} (S3).
+O pipeline final detectou \textbf{25 componentes} com \textbf{16 tipos
+distintos} e \textbf{nenhum \texttt{unknown}}, contra 16~componentes com
+6~\texttt{unknown} (37{,}5\%) na versão heurística. Em comparação com a
+versão anterior do pipeline (17~componentes, 12~tipos), houve um ganho
+significativo de +8~componentes e +4~novos tipos: \texttt{security}
+(AWS~Shield e AWS~KMS), \texttt{subnet}, \texttt{storage} (Amazon~EFS) e
+\texttt{email} (Amazon~SES). A correção por LLM resolveu o problema
+anterior do componente ``Amazon Simple'' (agora corretamente identificado
+como \texttt{email}: Amazon~SES) e consolidou a reclassificação de tipos
+genéricos. O pipeline detectou múltiplas instâncias de componentes
+replicados (3~auto\_scaling, 3~load\_balancers, 3~computes, 2~databases,
+2~containers, 3~CDNs), refletindo fielmente a arquitetura multi-AZ do
+diagrama. A análise STRIDE gerou \textbf{243~ameaças} (67~Críticas,
+160~Altas, 16~Médias), incluindo ameaças em fluxos de dados entre
+componentes conectados.
 
 \subsection{Caso 2 --- Diagrama Azure (Integração de Serviços)}
 
@@ -851,7 +858,7 @@ integração REST/SOAP.
   \begin{subfigure}[t]{0.48\textwidth}
     \centering
     \includegraphics[width=\textwidth]{assets/Fig2_v3_detections.png}
-    \caption{Detecção v3 + OCR: 11~comp., 0~\texttt{unknown}.}
+    \caption{Detecção v3 + OCR + LLM: 11~comp., 0~\texttt{unknown}, 7~tipos.}
     \label{fig:case2_v3}
   \end{subfigure}
   \caption{Evolução da detecção no Caso~2: de heurístico (esquerda) para
@@ -861,35 +868,41 @@ integração REST/SOAP.
 
 \begin{table}[H]
 \centering
-\caption{Componentes detectados no Caso~2 pelo modelo v3.}
+\caption{Componentes detectados no Caso~2 pelo pipeline final (v3 + OCR + LLM).}
 \label{tab:case2_components}
 \small
-\begin{tabular}{rlll}
+\begin{tabular}{rll}
 \toprule
-\textbf{\#} & \textbf{Tipo} & \textbf{Nome (OCR)} & \textbf{Conf.} \\
+\textbf{\#} & \textbf{Tipo} & \textbf{Nome (OCR / LLM)} \\
 \midrule
-1  & application      & Microsoft                 & 0{,}99 \\
-2  & user             & Application               & 0{,}98 \\
-3  & vpc              & VPC                        & 0{,}98 \\
-4  & developer\_portal& Developer Portal           & 0{,}98 \\
-5  & api              & API Gateway                & 0{,}97 \\
-6  & web\_service     & SOAP                       & 0{,}97 \\
-7  & api              & REST                       & 0{,}96 \\
-8  & azure\_services  & SaaS Services              & 0{,}96 \\
-9  & logic\_apps      & Logic Apps                 & 0{,}93 \\
-10 & azure\_services  & Azure Services             & 0{,}90 \\
-11 & resource\_group  & Resource Group             & 0{,}70 \\
+1  & api                & Application Load Balancer         \\
+2  & api                & API Gateway                       \\
+3  & api                & REST                              \\
+4  & developer\_portal  & Developer Portal                  \\
+5  & load\_balancer     & Application Load Balancer         \\
+6  & logic\_apps        & Azure Logic Apps                  \\
+7  & resource\_group    & Resource Group                    \\
+8  & security           & Microsoft Entra ID                \\
+9  & web\_service       & Azure Services SaaS Services      \\
+10 & web\_service       & SaaS Services Web Services        \\
+11 & web\_service       & SOAP                              \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \paragraph{Discussão.}
-O Caso~2 apresentou melhoria incremental (de 9 para 11 componentes), com
-a adição de \texttt{vpc} e \texttt{resource\_group} que a heurística não
-capturava. Todos os componentes foram classificados corretamente, com
-exceção do item~\#1 (``Microsoft'') que deveria ser classificado como
-\texttt{security} (Microsoft Entra ID), mas o OCR capturou apenas a
-palavra ``Microsoft'' isolada, sem o contexto necessário para desambiguação.
+O Caso~2 manteve \textbf{11~componentes} detectados, porém com melhorias
+significativas na \textbf{qualidade das classificações} em relação à
+versão anterior. A mudança mais notável é a correta classificação do
+componente ``Microsoft'' como \texttt{security}: \textbf{Microsoft Entra~ID}
+--- anteriormente classificado como \texttt{application} por falta de
+contexto OCR, agora o LLM identifica corretamente o provedor de
+identidade. Os serviços ``SaaS'' e ``Azure Services'', antes classificados
+como \texttt{azure\_services} (tipo genérico), agora são corretamente
+mapeados para \texttt{web\_service}. A análise STRIDE gerou
+\textbf{93~ameaças} (22~Críticas, 65~Altas, 6~Médias), quase o dobro da
+versão anterior (49~ameaças), refletindo a detecção aprimorada de conexões
+e a geração de ameaças em fluxos de dados entre componentes.
 
 % ====================================================================
 \section{Análise STRIDE}
@@ -1118,11 +1131,13 @@ fases de desenvolvimento.
 \textbf{Métrica} & \textbf{Heurístico} & \textbf{v1} & \textbf{v2} & \textbf{v3} & \textbf{v3+Fase~6} \\
 \midrule
 mAP\textsubscript{50}          & N/A   & 0{,}865 & 0{,}817 & 0{,}947 & \textbf{0{,}947\textsuperscript{*}} \\
-Comp.~detectados (Caso~1)      & 16    & ---     & ---     & 17      & \textbf{17} \\
+Comp.~detectados (Caso~1)      & 16    & ---     & ---     & 17      & \textbf{25} \\
 \texttt{unknown} (Caso~1)      & 6     & ---     & ---     & 0       & \textbf{0} \\
-Tipos distintos (Caso~1)       & 8     & ---     & ---     & 12      & \textbf{12} \\
+Tipos distintos (Caso~1)       & 8     & ---     & ---     & 12      & \textbf{16} \\
+Ameaças (Caso~1)               & N/A   & ---     & ---     & 74      & \textbf{243} \\
 Comp.~detectados (Caso~2)      & 9     & ---     & ---     & 11      & \textbf{11} \\
 \texttt{unknown} (Caso~2)      & 1     & ---     & ---     & 0       & \textbf{0} \\
+Ameaças (Caso~2)               & N/A   & ---     & ---     & 49      & \textbf{93} \\
 Artefatos removidos            & ---   & ---     & ---     & ---     & \textbf{sim} \\
 Passes de detecção             & 1     & 1       & 1       & 1       & \textbf{4} \\
 Testes automatizados           & 0     & 0       & 0       & 0       & \textbf{146} \\
@@ -1316,10 +1331,12 @@ O sistema final, executado com o comando completo
   \item \textbf{mAP\textsubscript{50} = 0{,}947} no modelo v3, superando
         a referência v1 em +8{,}2 pontos percentuais e a v2 em +13{,}0
         pontos percentuais;
-  \item \textbf{Zero componentes \texttt{unknown}} nos dois casos de teste,
-        contra 37{,}5\% na abordagem heurística;
-  \item \textbf{12 tipos distintos} de componentes detectados
-        corretamente no Caso~1 (AWS);
+  \item \textbf{25~componentes} detectados no Caso~1 (AWS) com
+        \textbf{16~tipos distintos} e \textbf{zero \texttt{unknown}},
+        contra 16~componentes com 37{,}5\% de \texttt{unknown} na
+        abordagem heurística;
+  \item \textbf{243~ameaças} identificadas no Caso~1 (67~Críticas,
+        160~Altas), incluindo ameaças em fluxos de dados;
   \item \textbf{Pipeline de 4 passes} robusto: detecção hierárquica de
         contêineres, YOLO+OCR com reclassificação, template matching com
         ícones de referência, e correção final por LLM;

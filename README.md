@@ -77,8 +77,8 @@ com `imgsz=1280` e otimizações de augmentation para diagramas.
 
 | Caso | Componentes | Tipos distintos | Unknown | Ameaças | Críticas | Altas |
 |------|-------------|-----------------|---------|---------|----------|-------|
-| Fig1 (AWS) | 17 | 12 | 0 | 74 | 28 | 36 |
-| Fig2 (Azure) | 11 | 8 | 0 | 49 | 14 | 29 |
+| Fig1 (AWS) | 25 | 16 | 0 | 243 | 67 | 160 |
+| Fig2 (Azure) | 11 | 7 | 0 | 93 | 22 | 65 |
 
 **Zero componentes `unknown`** em ambos os casos de teste.
 
